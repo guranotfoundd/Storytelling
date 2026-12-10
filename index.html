@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Hành Trình Kỷ Niệm</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:ital,wght@0,500;0,700;0,800;1,600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./css/style.css" />
+</head>
+<body>
+  <!-- Sticky Top Horizontal Timeline (Only 9 Milestones; Hidden on Intro & Finale) -->
+  <header id="topTimelineBar" class="top-timeline-bar is-hidden" aria-label="Thanh tiến trình hành trình">
+    <div class="timeline-inner">
+      <div class="timeline-track-wrap">
+        <div class="timeline-track-bg"></div>
+        <div id="timelineTrackFill" class="timeline-track-fill"></div>
+        <nav id="horizontalNodes" class="horizontal-nodes" aria-label="Các chặng hành trình"></nav>
+      </div>
+      <div id="stageBadgePill" class="stage-badge-pill">Chặng 01 / 09</div>
+    </div>
+  </header>
+
+  <!-- Floating BGM Button -->
+  <button id="bgmToggleBtn" class="bgm-floating-btn" type="button" aria-label="Bật hoặc tắt nhạc nền" title="Nhạc nền xuyên suốt hành trình">
+    <span id="bgmIcon" class="bgm-icon">♪</span>
+    <span id="bgmLabel" class="bgm-label">BGM: Tắt</span>
+  </button>
+
+  <!-- Full-Screen Scroll-Snap Container -->
+  <main id="journeyContainer" class="journey-container">
+    <!-- INTRO SCREEN (Excluded from Top Timeline) -->
+    <section id="node-intro" class="journey-screen screen-intro" data-screen-type="intro">
+      <div class="intro-content">
+        <span class="pill-tag">✨ SPECIAL JOURNEY TIMELINE</span>
+        <h1 class="hero-display-title">Hành Trình Của Chúng Ta</h1>
+        <p class="hero-subtext">
+          Chín chặng đường, chín mảnh ghép ký ức pastel. Cuộn xuống để mở từng trang hành trình nhé!
+        </p>
+        <div class="intro-actions">
+          <button id="startJourneyBtn" class="btn-primary-pink" type="button">
+            Bắt đầu hành trình ↓
+          </button>
+        </div>
+      </div>
+      <div class="scroll-cue" aria-hidden="true">Cuộn xuống ↓</div>
+    </section>
+
+    <!-- DYNAMIC 9 MILESTONES MOUNT HERE -->
+    <div id="dynamicNodesMount"></div>
+
+    <!-- FINALE SCREEN (Excluded from Top Timeline) -->
+    <section id="node-finale" class="journey-screen screen-finale" data-screen-type="finale">
+      <div class="finale-content">
+        <span class="pill-tag">💖 TO BE CONTINUED</span>
+        <h2 class="hero-display-title">Cảm Ơn Vì Đã Đồng Hành</h2>
+        <p class="hero-subtext">
+          Chặng 09 khép lại nhưng câu chuyện vẫn còn tiếp tục viết tiếp ở phía trước.
+        </p>
+        <div class="intro-actions">
+          <button id="replayJourneyBtn" class="btn-primary-pink" type="button">
+            Quay lại từ đầu ↑
+          </button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Lightbox Modal for Clicking Collage Photos -->
+  <div id="lightboxModal" class="lightbox-modal" aria-hidden="true">
+    <button id="lightboxClose" class="lightbox-close" type="button" aria-label="Đóng ảnh">✕</button>
+    <img id="lightboxImg" src="" alt="Xem phóng to" />
+    <p id="lightboxCaption" class="lightbox-caption"></p>
+  </div>
+
+  <script src="./js/data.js"></script>
+  <script src="./js/bgm.js"></script>
+  <script src="./js/app.js"></script>
+</body>
+</html>

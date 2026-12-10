@@ -1,0 +1,1021 @@
+/* =========================================================
+   JOURNEY TIMELINE — PINK PASTEL FULLSCREEN SCROLL-SNAP
+   ========================================================= */
+:root {
+  --bg-cream: #fff6fa;
+  --pink-50: #fdf2f8;
+  --pink-100: #fce7f3;
+  --pink-200: #fbcfe8;
+  --pink-300: #f9a8d4;
+  --pink-400: #f472b6;
+  --pink-500: #ec4899;
+  --pink-600: #db2777;
+  --berry-800: #831843;
+  --berry-900: #500724;
+  --font-display: 'Fredoka', system-ui, -apple-system, sans-serif;
+  --font-body: 'Nunito', system-ui, -apple-system, sans-serif;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body {
+  height: 100%;
+  width: 100%;
+  overflow: hidden;
+  background-color: var(--bg-cream);
+  background-image: radial-gradient(rgba(244, 114, 182, 0.22) 1.5px, transparent 1.5px);
+  background-size: 24px 24px;
+  color: var(--berry-800);
+  font-family: var(--font-body);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* =========================================================
+   1. STICKY TOP HORIZONTAL TIMELINE
+   ========================================================= */
+.top-timeline-bar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 60;
+  padding: 14px 20px 12px;
+  background: rgba(255, 246, 250, 0.82);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-bottom: 1px solid rgba(244, 114, 182, 0.25);
+  transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1),
+              opacity 0.35s ease,
+              background-color 0.35s ease,
+              border-color 0.35s ease;
+}
+
+.top-timeline-bar.is-hidden {
+  transform: translateY(-110%);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.top-timeline-bar.is-visible {
+  transform: translateY(0);
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* Transparent white-text overlay mode when standing on Full-Screen Hero nodes */
+.top-timeline-bar.is-hero-mode {
+  background: linear-gradient(180deg, rgba(24, 10, 20, 0.55) 0%, rgba(24, 10, 20, 0) 100%);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border-bottom-color: transparent;
+}
+
+.timeline-inner {
+  max-width: 1120px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+
+.timeline-track-wrap {
+  position: relative;
+  flex: 1;
+  height: 38px;
+  display: flex;
+  align-items: center;
+}
+
+.timeline-track-bg,
+.timeline-track-fill {
+  position: absolute;
+  top: 50%;
+  left: 16px;
+  right: 16px;
+  height: 3px;
+  transform: translateY(-50%);
+  border-radius: 999px;
+}
+
+.timeline-track-bg {
+  background: rgba(236, 72, 153, 0.22);
+}
+
+.top-timeline-bar.is-hero-mode .timeline-track-bg {
+  background: rgba(255, 255, 255, 0.32);
+}
+
+.timeline-track-fill {
+  right: auto;
+  width: 0%;
+  background: linear-gradient(90deg, #f472b6, #ec4899);
+  transition: width 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.top-timeline-bar.is-hero-mode .timeline-track-fill {
+  background: #ffffff;
+}
+
+.horizontal-nodes {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.h-node-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  border: 2px solid var(--pink-300);
+  background: #ffffff;
+  color: var(--berry-800);
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.25s ease, background-color 0.25s ease, color 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease;
+}
+
+.h-node-btn:hover {
+  transform: scale(1.12);
+}
+
+.h-node-btn.is-passed {
+  background: var(--pink-100);
+  border-color: var(--pink-500);
+  color: var(--pink-600);
+}
+
+.h-node-btn.is-active {
+  background: var(--pink-500);
+  border-color: var(--pink-600);
+  color: #ffffff;
+  transform: scale(1.18);
+  box-shadow: 0 0 0 5px rgba(236, 72, 153, 0.22);
+}
+
+/* Hero mode node buttons */
+.top-timeline-bar.is-hero-mode .h-node-btn {
+  background: rgba(255, 255, 255, 0.16);
+  border-color: rgba(255, 255, 255, 0.65);
+  color: #ffffff;
+}
+
+.top-timeline-bar.is-hero-mode .h-node-btn.is-passed {
+  background: rgba(255, 255, 255, 0.32);
+  border-color: #ffffff;
+}
+
+.top-timeline-bar.is-hero-mode .h-node-btn.is-active {
+  background: #ffffff;
+  border-color: #ffffff;
+  color: var(--berry-800);
+  box-shadow: 0 0 0 5px rgba(255, 255, 255, 0.28);
+}
+
+.stage-badge-pill {
+  flex-shrink: 0;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: var(--pink-100);
+  color: var(--berry-800);
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 600;
+  transition: background-color 0.3s ease, color 0.3s ease;
+}
+
+.top-timeline-bar.is-hero-mode .stage-badge-pill {
+  background: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+}
+
+/* =========================================================
+   2. FLOATING BGM BUTTON
+   ========================================================= */
+.bgm-floating-btn {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 65;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border-radius: 999px;
+  border: 2px solid var(--pink-300);
+  background: rgba(255, 255, 255, 0.92);
+  color: var(--berry-800);
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 8px 22px rgba(219, 39, 119, 0.16);
+  transition: transform 0.2s ease, background-color 0.2s ease;
+}
+
+.bgm-floating-btn:hover {
+  transform: translateY(-2px);
+}
+
+.bgm-floating-btn.is-playing {
+  background: var(--pink-500);
+  border-color: var(--pink-600);
+  color: #ffffff;
+}
+
+.bgm-floating-btn.is-playing .bgm-icon {
+  display: inline-block;
+  animation: noteBounce 1.1s infinite ease-in-out;
+}
+
+@keyframes noteBounce {
+  0%, 100% { transform: translateY(0) rotate(0deg); }
+  50% { transform: translateY(-3px) rotate(10deg); }
+}
+
+/* =========================================================
+   3. FULLSCREEN SCROLL-SNAP CONTAINER
+   ========================================================= */
+.journey-container {
+  height: 100dvh;
+  width: 100vw;
+  overflow-y: auto;
+  scroll-snap-type: y mandatory;
+  scroll-behavior: smooth;
+}
+
+.journey-screen {
+  position: relative;
+  height: 100dvh;
+  width: 100vw;
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* =========================================================
+   4. INTRO & FINALE SCREENS
+   ========================================================= */
+.screen-intro,
+.screen-finale {
+  text-align: center;
+  padding: 24px;
+  background: radial-gradient(circle at 50% 45%, rgba(255, 255, 255, 0.92) 0%, rgba(252, 231, 243, 0.55) 100%);
+}
+
+.intro-content,
+.finale-content {
+  max-width: 680px;
+  animation: fadeUpIn 0.85s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.pill-tag {
+  display: inline-block;
+  padding: 6px 16px;
+  border-radius: 999px;
+  background: var(--pink-100);
+  color: var(--pink-600);
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  margin-bottom: 16px;
+}
+
+.hero-display-title {
+  font-family: var(--font-display);
+  font-size: clamp(2.2rem, 5vw, 3.8rem);
+  line-height: 1.12;
+  color: var(--berry-800);
+  margin-bottom: 16px;
+}
+
+.hero-subtext {
+  font-size: clamp(1rem, 1.8vw, 1.2rem);
+  line-height: 1.65;
+  color: var(--berry-900);
+  opacity: 0.86;
+  margin-bottom: 28px;
+}
+
+.btn-primary-pink {
+  padding: 13px 28px;
+  border-radius: 999px;
+  border: none;
+  background: linear-gradient(135deg, #f472b6, #ec4899);
+  color: #ffffff;
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 10px 24px rgba(236, 72, 153, 0.3);
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.btn-primary-pink:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 14px 28px rgba(236, 72, 153, 0.38);
+}
+
+.scroll-cue {
+  position: absolute;
+  bottom: 26px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-family: var(--font-display);
+  font-size: 13px;
+  color: var(--pink-600);
+  animation: floatHint 1.8s infinite ease-in-out;
+}
+
+@keyframes floatHint {
+  0%, 100% { transform: translate(-50%, 0); opacity: 0.7; }
+  50% { transform: translate(-50%, 6px); opacity: 1; }
+}
+
+@keyframes fadeUpIn {
+  from { opacity: 0; transform: translateY(24px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* =========================================================
+   5. NODE 01 — 3-LAYER DIAGONAL CHARACTER SPLIT
+   ========================================================= */
+.screen-diagonal-split {
+  background: linear-gradient(135deg, #fff0f6 0%, #fbcfe8 100%);
+}
+
+/* Layer 1 (Bottom): Duplicate character slightly offset & partially masked by diagonal wedge */
+.diag-char-back {
+  position: absolute;
+  right: 8%;
+  bottom: -2%;
+  height: 88vh;
+  max-height: 780px;
+  width: auto;
+  object-fit: contain;
+  opacity: 0;
+  filter: saturate(0.85) brightness(0.96);
+  transform: translateX(60px) scale(0.95);
+  transition: transform 0.9s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.8s ease;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.screen-diagonal-split.is-active .diag-char-back {
+  opacity: 0.55;
+  transform: translateX(0) scale(1);
+}
+
+/* Layer 2 (Middle): Diagonal pink wedge covering part of Layer 1 */
+.diag-pink-wedge {
+  position: absolute;
+  inset: 0;
+  background-color: #f472b6;
+  background-image: radial-gradient(rgba(255, 255, 255, 0.35) 2px, transparent 2px);
+  background-size: 22px 22px;
+  clip-path: polygon(0 0, 66% 0, 42% 100%, 0 100%);
+  transform: translateX(-100%);
+  transition: transform 0.85s cubic-bezier(0.22, 1, 0.36, 1);
+  z-index: 2;
+}
+
+.screen-diagonal-split.is-active .diag-pink-wedge {
+  transform: translateX(0);
+}
+
+.diag-slash-line {
+  position: absolute;
+  inset: 0;
+  background: #ffffff;
+  clip-path: polygon(65.4% 0, 66.6% 0, 42.6% 100%, 41.4% 100%);
+  opacity: 0;
+  transition: opacity 0.6s ease 0.35s;
+  z-index: 3;
+}
+
+.screen-diagonal-split.is-active .diag-slash-line {
+  opacity: 0.9;
+}
+
+/* Layer 3 (Top): Complete character popping out above both diagonal wedge & back layer */
+.diag-char-front {
+  position: absolute;
+  right: 14%;
+  bottom: -3%;
+  height: 92vh;
+  max-height: 820px;
+  width: auto;
+  object-fit: contain;
+  filter: drop-shadow(0 18px 34px rgba(131, 24, 67, 0.28));
+  opacity: 0;
+  transform: translateY(45px) scale(0.94);
+  transition: transform 0.95s cubic-bezier(0.22, 1, 0.36, 1) 0.2s, opacity 0.85s ease 0.2s;
+  z-index: 4;
+  pointer-events: none;
+}
+
+.screen-diagonal-split.is-active .diag-char-front {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+.diag-story-box {
+  position: relative;
+  z-index: 5;
+  width: 100%;
+  max-width: 1180px;
+  padding: 80px 32px 32px;
+  display: flex;
+  justify-content: flex-start;
+}
+
+.diag-story-inner {
+  max-width: 470px;
+  color: #ffffff;
+  opacity: 0;
+  transform: translateY(24px);
+  transition: opacity 0.75s ease 0.35s, transform 0.75s cubic-bezier(0.22, 1, 0.36, 1) 0.35s;
+}
+
+.screen-diagonal-split.is-active .diag-story-inner {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.diag-stage-label {
+  display: inline-block;
+  padding: 5px 14px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.24);
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 700;
+  margin-bottom: 12px;
+}
+
+.diag-title {
+  font-family: var(--font-display);
+  font-size: clamp(2rem, 4vw, 3.2rem);
+  line-height: 1.12;
+  margin-bottom: 14px;
+  text-shadow: 0 4px 16px rgba(131, 24, 67, 0.22);
+}
+
+.diag-desc {
+  font-size: 1.05rem;
+  line-height: 1.65;
+  margin-bottom: 16px;
+}
+
+.diag-quote {
+  font-style: italic;
+  font-weight: 700;
+  font-size: 0.98rem;
+  opacity: 0.95;
+}
+
+/* =========================================================
+   6. NODE 02 — MAGAZINE TEXT-BEHIND-SUBJECT HERO
+   ========================================================= */
+.screen-hero-magazine {
+  background: #ffd6e7;
+}
+
+.mag-bg-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  z-index: 1;
+  transform: scale(1.06);
+  transition: transform 1.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.screen-hero-magazine.is-active .mag-bg-img {
+  transform: scale(1);
+}
+
+/* Giant text sandwiched between background and subject cutout */
+.mag-giant-word {
+  position: absolute;
+  top: 44%;
+  left: 50%;
+  transform: translate(-50%, -50%) scale(0.92);
+  z-index: 2;
+  font-family: var(--font-display);
+  font-size: clamp(4.2rem, 15vw, 13.5rem);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.92);
+  text-shadow: 0 12px 36px rgba(131, 24, 67, 0.28);
+  white-space: nowrap;
+  user-select: none;
+  opacity: 0;
+  transition: opacity 0.85s ease 0.15s, transform 0.95s cubic-bezier(0.22, 1, 0.36, 1) 0.15s;
+}
+
+.screen-hero-magazine.is-active .mag-giant-word {
+  opacity: 1;
+  transform: translate(-50%, -50%) scale(1);
+}
+
+.mag-subject-img {
+  position: absolute;
+  bottom: -2%;
+  left: 50%;
+  transform: translateX(-50%) translateY(36px);
+  height: 86vh;
+  max-height: 780px;
+  width: auto;
+  object-fit: contain;
+  z-index: 3;
+  filter: drop-shadow(0 16px 32px rgba(80, 7, 36, 0.32));
+  opacity: 0;
+  transition: opacity 0.9s ease 0.25s, transform 0.95s cubic-bezier(0.22, 1, 0.36, 1) 0.25s;
+  pointer-events: none;
+}
+
+.screen-hero-magazine.is-active .mag-subject-img {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
+.mag-bottom-caption {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 4;
+  padding: 48px 28px 28px;
+  background: linear-gradient(0deg, rgba(45, 10, 28, 0.78) 0%, rgba(45, 10, 28, 0) 100%);
+  color: #ffffff;
+  text-align: center;
+}
+
+.mag-bottom-caption h2 {
+  font-family: var(--font-display);
+  font-size: clamp(1.5rem, 3vw, 2.2rem);
+  margin-bottom: 6px;
+}
+
+.mag-bottom-caption p {
+  max-width: 680px;
+  margin: 0 auto;
+  font-size: 1rem;
+  opacity: 0.92;
+}
+
+/* =========================================================
+   7. NODE 05 — CINEMA LETTERBOX + MOUSE PARALLAX HERO
+   ========================================================= */
+.screen-hero-cinema {
+  background: #1f0915;
+}
+
+.cinema-parallax-layer {
+  position: absolute;
+  inset: -4%;
+  width: 108%;
+  height: 108%;
+  object-fit: cover;
+  z-index: 1;
+  transition: transform 0.18s ease-out;
+}
+
+.cinema-vignette {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  background: radial-gradient(circle at center, rgba(30, 8, 20, 0.15) 0%, rgba(30, 8, 20, 0.68) 100%);
+}
+
+/* Pink pastel letterbox curtains that part smoothly on entry */
+.cinema-curtain-top,
+.cinema-curtain-bottom {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 50%;
+  background: var(--pink-200);
+  z-index: 4;
+  transition: transform 0.95s cubic-bezier(0.22, 1, 0.36, 1) 0.1s;
+  pointer-events: none;
+}
+
+.cinema-curtain-top {
+  top: 0;
+  transform: translateY(0);
+}
+
+.cinema-curtain-bottom {
+  bottom: 0;
+  transform: translateY(0);
+}
+
+.screen-hero-cinema.is-active .cinema-curtain-top {
+  transform: translateY(-90%);
+}
+
+.screen-hero-cinema.is-active .cinema-curtain-bottom {
+  transform: translateY(90%);
+}
+
+.cinema-story-overlay {
+  position: relative;
+  z-index: 3;
+  max-width: 720px;
+  padding: 24px;
+  text-align: center;
+  color: #ffffff;
+  opacity: 0;
+  transform: scale(0.95);
+  transition: opacity 0.8s ease 0.4s, transform 0.85s cubic-bezier(0.22, 1, 0.36, 1) 0.4s;
+}
+
+.screen-hero-cinema.is-active .cinema-story-overlay {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.cinema-story-overlay h2 {
+  font-family: var(--font-display);
+  font-size: clamp(2rem, 4.4vw, 3.4rem);
+  margin-bottom: 12px;
+  text-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
+}
+
+.cinema-story-overlay p {
+  font-size: 1.1rem;
+  line-height: 1.65;
+  opacity: 0.94;
+}
+
+/* =========================================================
+   8. NODE 08 — CLASSIC FULL-SCREEN HERO
+   ========================================================= */
+.screen-hero-classic {
+  background: #2b0b1d;
+}
+
+.classic-hero-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  z-index: 1;
+  transform: scale(1.05);
+  transition: transform 1.25s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.screen-hero-classic.is-active .classic-hero-img {
+  transform: scale(1);
+}
+
+.classic-hero-gradient {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  background: linear-gradient(0deg, rgba(28, 7, 19, 0.84) 0%, rgba(28, 7, 19, 0.18) 52%, rgba(28, 7, 19, 0.35) 100%);
+}
+
+.classic-hero-text {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 3;
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 36px 28px 42px;
+  color: #ffffff;
+  opacity: 0;
+  transform: translateY(28px);
+  transition: opacity 0.8s ease 0.2s, transform 0.85s cubic-bezier(0.22, 1, 0.36, 1) 0.2s;
+}
+
+.screen-hero-classic.is-active .classic-hero-text {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.classic-hero-kicker {
+  display: inline-block;
+  padding: 5px 14px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.2);
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 700;
+  margin-bottom: 10px;
+}
+
+.classic-hero-text h2 {
+  font-family: var(--font-display);
+  font-size: clamp(2rem, 4.5vw, 3.5rem);
+  line-height: 1.12;
+  margin-bottom: 10px;
+}
+
+.classic-hero-text p {
+  max-width: 680px;
+  font-size: 1.08rem;
+  line-height: 1.6;
+  opacity: 0.92;
+}
+
+/* =========================================================
+   9. COLLAGE NODES (03, 04, 06, 07, 09) — NO BORDERS!
+   ========================================================= */
+.screen-collage {
+  padding: 78px 24px 32px;
+}
+
+.collage-layout {
+  width: 100%;
+  max-width: 1180px;
+  display: grid;
+  grid-template-columns: 1fr 1.25fr;
+  gap: 36px;
+  align-items: center;
+}
+
+.collage-text-col {
+  text-align: left;
+}
+
+.collage-kicker {
+  display: inline-block;
+  padding: 5px 14px;
+  border-radius: 999px;
+  background: var(--pink-100);
+  color: var(--pink-600);
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 700;
+  margin-bottom: 12px;
+}
+
+.collage-title {
+  font-family: var(--font-display);
+  font-size: clamp(1.8rem, 3.4vw, 2.8rem);
+  line-height: 1.15;
+  color: var(--berry-800);
+  margin-bottom: 14px;
+}
+
+.collage-desc {
+  font-size: 1.05rem;
+  line-height: 1.68;
+  color: var(--berry-900);
+  opacity: 0.88;
+  margin-bottom: 16px;
+}
+
+.collage-quote {
+  font-style: italic;
+  font-weight: 700;
+  color: var(--pink-600);
+  margin-bottom: 14px;
+}
+
+.collage-audio {
+  width: 100%;
+  max-width: 340px;
+  margin-top: 8px;
+}
+
+/* Borderless multi-photo scrap-book grid */
+.collage-gallery {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 18px;
+  align-items: center;
+}
+
+.collage-gallery.has-three .collage-photo-item:first-child {
+  grid-row: span 2;
+}
+
+.collage-photo-item {
+  border: none;
+  border-radius: 22px;
+  overflow: hidden;
+  box-shadow: 0 14px 30px rgba(131, 24, 67, 0.14);
+  cursor: zoom-in;
+  transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.35s ease;
+}
+
+.collage-photo-item:nth-child(1) { transform: rotate(-2deg); }
+.collage-photo-item:nth-child(2) { transform: rotate(2.2deg); }
+.collage-photo-item:nth-child(3) { transform: rotate(-1.5deg); }
+
+.collage-photo-item:hover {
+  transform: rotate(0deg) scale(1.04);
+  box-shadow: 0 20px 38px rgba(219, 39, 119, 0.24);
+  z-index: 3;
+}
+
+.collage-photo-item img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-height: 360px;
+  object-fit: cover;
+}
+
+/* =========================================================
+   10. VARIED PAGE TRANSITION ANIMATIONS FOR COLLAGE NODES
+   ========================================================= */
+.anim-slide-left .collage-text-col {
+  opacity: 0;
+  transform: translateX(-48px);
+  transition: opacity 0.75s ease, transform 0.8s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.anim-slide-left .collage-gallery {
+  opacity: 0;
+  transform: translateX(48px);
+  transition: opacity 0.75s ease 0.12s, transform 0.8s cubic-bezier(0.22, 1, 0.36, 1) 0.12s;
+}
+.anim-slide-left.is-active .collage-text-col,
+.anim-slide-left.is-active .collage-gallery {
+  opacity: 1;
+  transform: translateX(0);
+}
+
+.anim-slide-right .collage-text-col {
+  opacity: 0;
+  transform: translateY(36px);
+  transition: opacity 0.75s ease 0.12s, transform 0.8s cubic-bezier(0.22, 1, 0.36, 1) 0.12s;
+}
+.anim-slide-right .collage-gallery {
+  opacity: 0;
+  transform: translateX(-48px);
+  transition: opacity 0.75s ease, transform 0.8s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.anim-slide-right.is-active .collage-text-col,
+.anim-slide-right.is-active .collage-gallery {
+  opacity: 1;
+  transform: translate(0, 0);
+}
+
+.anim-flip-rise .collage-layout {
+  opacity: 0;
+  transform: perspective(1000px) rotateX(10deg) translateY(42px);
+  transition: opacity 0.8s ease, transform 0.85s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.anim-flip-rise.is-active .collage-layout {
+  opacity: 1;
+  transform: perspective(1000px) rotateX(0deg) translateY(0);
+}
+
+.anim-collage-fan .collage-text-col {
+  opacity: 0;
+  transform: scale(0.92);
+  transition: opacity 0.75s ease, transform 0.8s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.anim-collage-fan .collage-photo-item {
+  opacity: 0;
+  transform: scale(0.75) rotate(8deg);
+  transition: opacity 0.7s ease 0.15s, transform 0.85s cubic-bezier(0.22, 1, 0.36, 1) 0.15s;
+}
+.anim-collage-fan.is-active .collage-text-col {
+  opacity: 1;
+  transform: scale(1);
+}
+.anim-collage-fan.is-active .collage-photo-item:nth-child(1) { opacity: 1; transform: rotate(-2deg) scale(1); }
+.anim-collage-fan.is-active .collage-photo-item:nth-child(2) { opacity: 1; transform: rotate(2.2deg) scale(1); }
+.anim-collage-fan.is-active .collage-photo-item:nth-child(3) { opacity: 1; transform: rotate(-1.5deg) scale(1); }
+
+.anim-zoom-pop .collage-layout {
+  opacity: 0;
+  transform: scale(0.88);
+  transition: opacity 0.75s ease, transform 0.8s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.anim-zoom-pop.is-active .collage-layout {
+  opacity: 1;
+  transform: scale(1);
+}
+
+/* =========================================================
+   11. LIGHTBOX MODAL
+   ========================================================= */
+.lightbox-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: rgba(36, 8, 22, 0.88);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.28s ease;
+}
+
+.lightbox-modal.is-open {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.lightbox-modal img {
+  max-width: 90vw;
+  max-height: 78vh;
+  border-radius: 20px;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+}
+
+.lightbox-caption {
+  color: #ffffff;
+  font-family: var(--font-display);
+  margin-top: 14px;
+  font-size: 15px;
+}
+
+.lightbox-close {
+  position: absolute;
+  top: 20px;
+  right: 24px;
+  width: 42px;
+  height: 42px;
+  border-radius: 999px;
+  border: none;
+  background: rgba(255, 255, 255, 0.2);
+  color: #ffffff;
+  font-size: 20px;
+  cursor: pointer;
+}
+
+/* =========================================================
+   12. RESPONSIVE MOBILE ADJUSTMENTS
+   ========================================================= */
+@media (max-width: 860px) {
+  .collage-layout {
+    grid-template-columns: 1fr;
+    gap: 20px;
+    text-align: center;
+  }
+
+  .collage-text-col {
+    text-align: center;
+  }
+
+  .collage-photo-item img {
+    max-height: 200px;
+  }
+
+  .diag-pink-wedge {
+    clip-path: polygon(0 0, 100% 0, 100% 56%, 0 72%);
+  }
+
+  .diag-slash-line {
+    clip-path: polygon(100% 55.3%, 100% 56.7%, 0 72.7%, 0 71.3%);
+  }
+
+  .diag-char-front {
+    right: 4%;
+    height: 62vh;
+  }
+
+  .diag-char-back {
+    right: -4%;
+    height: 58vh;
+  }
+
+  .diag-story-box {
+    align-items: flex-start;
+    padding-top: 72px;
+  }
+
+  .stage-badge-pill {
+    display: none;
+  }
+
+  .h-node-btn {
+    width: 28px;
+    height: 28px;
+    font-size: 11px;
+  }
+}
