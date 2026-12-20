@@ -13,7 +13,7 @@
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => {
       toastEl.classList.remove('is-show');
-    }, durationMs || 2800);
+    }, durationMs || 3000);
   };
 })();
 
@@ -35,7 +35,11 @@
   const lightboxPrev = document.getElementById('lightboxPrev');
   const lightboxNext = document.getElementById('lightboxNext');
 
-  // Đổi thành true nếu muốn tôn trọng cài đặt giảm chuyển động của hệ điều hành
+  if (!container || !dynamicMount || !topBar || !trackFillEl || !horizontalNodesEl || !stageBadgeEl) {
+    return;
+  }
+
+  // Giữ false để animation vẫn chạy bình thường khi máy tắt Visual Effects
   const RESPECT_SYSTEM_REDUCED_MOTION = false;
   const reducedMotionQuery = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)');
   const prefersReducedMotion = () =>
@@ -43,7 +47,6 @@
 
   let screens = [];
   let milestoneEls = [];
-  let nodeCenters = [];
   let currentScreenIdx = 0;
   let glideRafId = null;
   let scrollFxRaf = null;
@@ -56,6 +59,10 @@
   let welcomePanApi = null;
   const ratios = new Map();
   const lastVarValues = new WeakMap();
+
+  function clamp(v, min, max) {
+    return Math.max(min, Math.min(max, v));
+  }
 
   function escapeHtml(str) {
     return String(str == null ? '' : str)
@@ -85,10 +92,10 @@
     return vars.length ? ` style="${escapeHtml(vars.join(';'))}"` : '';
   }
 
-  // Gắn fallback cho ảnh trong các chặng (tránh gắn trùng và bỏ qua lightboxImg)
   function attachImageFallbacks() {
+    if (!window.JOURNEY_FALLBACK_IMG) return;
     container.querySelectorAll('img').forEach((img) => {
-      if (img.dataset.fallbackBound === '1') return;
+      if (img.dataset.welcomeManaged === '1' || img.dataset.fallbackBound === '1') return;
       img.dataset.fallbackBound = '1';
       img.addEventListener('error', () => {
         if (img.dataset.fallbackApplied === '1') return;
@@ -98,7 +105,6 @@
     });
   }
 
-  // Lấy danh sách chỉ gồm ảnh (bỏ qua video) để mở trong Lightbox
   function getPhotosForStage(stageIdx) {
     const m = milestones[stageIdx];
     if (!m || !Array.isArray(m.photos)) return [];
@@ -114,14 +120,10 @@
       }));
   }
 
-  /* =========================================================================
-     WELCOME FULL-BACKGROUND HERO + ĐIỀU KIỆN "IF" KÉO TRÁI / PHẢI
-     - Đủ 3 ảnh có tên file "left - center - right" => Bật kéo 3 tấm (mở tại center)
-     - Hoặc ảnh đơn có tỉ lệ >= 2.1 (~21:9) => Bật kéo panorama ngang
-     - Mặc định còn lại => Ảnh nền tĩnh full web (ẩn mũi tên), vẫn nhấn xem chi tiết
-     ========================================================================= */
+  // Khởi tạo màn hình mở đầu (Full Background + Split Panels + Conditional Pan)
   function setupWelcomeHero() {
     const cfg = window.JOURNEY_WELCOME_CONFIG || {};
+    const introSection = document.getElementById('node-intro');
     const viewport = document.getElementById('welcomeBgViewport');
     const track = document.getElementById('welcomeBgTrack');
     const prevBtn = document.getElementById('welcomePanPrev');
@@ -133,11 +135,48 @@
     const titleEl = document.getElementById('welcomeTitle');
     const subtitleEl = document.getElementById('welcomeSubtitle');
 
-    if (!viewport || !track) return;
-
     if (tagEl && cfg.tag) tagEl.textContent = cfg.tag;
     if (titleEl && cfg.title) titleEl.textContent = cfg.title;
     if (subtitleEl && cfg.subtitle) subtitleEl.textContent = cfg.subtitle;
+
+    if (!introSection || !viewport || !track) return;
+
+    let useSplitPanels = cfg.splitPanels !== false;
+    const MAX_SPLIT_PANELS = 8;
+
+    function clampSplitCount(val) {
+      const n = Math.round(Number(val));
+      if (!Number.isFinite(n)) return 3;
+      return Math.max(1, Math.min(MAX_SPLIT_PANELS, n));
+    }
+
+    const rawWeights = Array.isArray(cfg.splitWeights)
+      ? cfg.splitWeights.map(Number).filter((w) => Number.isFinite(w) && w > 0)
+      : [];
+    const hasExplicitSplitCount = cfg.splitCount !== undefined && cfg.splitCount !== null && cfg.splitCount !== '';
+    const defaultSplitCount = hasExplicitSplitCount
+      ? clampSplitCount(cfg.splitCount)
+      : (rawWeights.length >= 1 ? clampSplitCount(rawWeights.length) : 3);
+
+    function resolveWeightsForCount(count) {
+      const safeCount = clampSplitCount(count);
+      if (rawWeights.length === safeCount) {
+        return rawWeights;
+      }
+      return Array(safeCount).fill(1);
+    }
+
+    let staticWeights = hasExplicitSplitCount
+      ? resolveWeightsForCount(defaultSplitCount)
+      : (rawWeights.length >= 1 ? rawWeights.slice(0, MAX_SPLIT_PANELS) : Array(defaultSplitCount).fill(1));
+    let activeSplitCount = staticWeights.length;
+    const cfgGap = Number.isFinite(Number(cfg.splitGap)) ? Math.max(0, Number(cfg.splitGap)) : 8;
+    const cfgRadius = Number.isFinite(Number(cfg.splitRadius)) ? Math.max(0, Number(cfg.splitRadius)) : 18;
+    const cfgPadY = Number.isFinite(Number(cfg.splitPadY)) ? Math.max(0, Number(cfg.splitPadY)) : 10;
+
+    if (introSection && cfg.splitGapColor) {
+      introSection.style.setProperty('--welcome-gutter', String(cfg.splitGapColor));
+    }
 
     const rawImages = Array.isArray(cfg.images)
       ? cfg.images
@@ -149,7 +188,105 @@
           .filter(Boolean)
       : [];
 
-    const PANORAMA_MIN_RATIO = 2.1; // Chuẩn 21:9 (~2.33), tách biệt rõ với 16:9 (~1.78)
+    const PANORAMA_MIN_RATIO = 2.1;
+
+    function getViewportSize() {
+      return {
+        w: Math.max(1, viewport.clientWidth || window.innerWidth || 1280),
+        h: Math.max(1, viewport.clientHeight || window.innerHeight || 720)
+      };
+    }
+
+    function getSplitMetrics(totalW, panelCount) {
+      const refW = Math.max(1, viewportW || totalW || window.innerWidth || 1280);
+      const isCompact = refW <= 860;
+      const safeCount = Math.max(1, panelCount || 1);
+      let gap = isCompact ? Math.min(cfgGap, 6) : cfgGap;
+      const padY = isCompact ? Math.min(cfgPadY, 8) : cfgPadY;
+
+      // Tự siết nhẹ khe hở & bo góc khi chẻ 6–8 mảnh để ảnh không bị bóp quá hẹp trên màn nhỏ
+      if (isCompact && safeCount >= 6) {
+        gap = Math.min(gap, 4);
+      } else if (!isCompact && safeCount >= 7) {
+        gap = Math.min(gap, 6);
+      }
+
+      const padX = gap;
+      const approxPaneW = (Math.max(1, totalW) - padX * 2 - gap * Math.max(0, safeCount - 1)) / safeCount;
+      const maxNiceRadius = Math.max(4, Math.floor(approxPaneW * 0.28));
+      const baseRadius = isCompact ? Math.min(cfgRadius, 14) : cfgRadius;
+      const radius = safeCount >= 2 ? Math.min(baseRadius, maxNiceRadius) : baseRadius;
+
+      return { gap, radius, padX, padY };
+    }
+
+    function computeSplitLayout(totalW, totalH, weights, gap, padX, padY) {
+      const count = weights.length;
+      const innerW = Math.max(count, Math.round(totalW) - padX * 2 - gap * (count - 1));
+      const innerH = Math.max(10, Math.round(totalH) - padY * 2);
+      const weightSum = weights.reduce((acc, w) => acc + w, 0) || count;
+
+      const widths = weights.map((w) => Math.max(1, Math.floor((innerW * w) / weightSum)));
+      let rem = innerW - widths.reduce((acc, w) => acc + w, 0);
+      let cursorIdx = 0;
+      while (rem > 0) {
+        widths[cursorIdx % count] += 1;
+        rem--;
+        cursorIdx++;
+      }
+
+      let x = padX;
+      return widths.map((w) => {
+        const pane = { left: x, top: padY, width: w, height: innerH };
+        x += w + gap;
+        return pane;
+      });
+    }
+
+    function buildSplitStripHtml(src, altText, count) {
+      const safeCount = clampSplitCount(count);
+      const staggerStep = safeCount >= 6 ? '0.055s' : '0.08s';
+      const panes = [];
+      for (let i = 0; i < safeCount; i++) {
+        const enterDir = i % 2 === 0 ? 'from-down' : 'from-up';
+        const imgAlt = i === 0 ? altText : '';
+        const ariaHidden = i === 0 ? '' : ' aria-hidden="true"';
+        panes.push(`
+          <div class="welcome-split-pane ${enterDir}" data-split-idx="${i}" style="--split-i:${i};">
+            <img src="${escapeHtml(src)}" alt="${escapeHtml(imgAlt)}"${ariaHidden} data-welcome-managed="1" loading="eager" decoding="async" draggable="false" />
+          </div>
+        `);
+      }
+      return `<div class="welcome-split-strip" style="--split-step:${staggerStep};">${panes.join('')}</div>`;
+    }
+
+    function applySplitStripLayout(stripEl, totalW, totalH, weights) {
+      if (!stripEl) return;
+      const { gap, radius, padX, padY } = getSplitMetrics(totalW, weights.length);
+      viewport.style.setProperty('--split-radius', `${radius}px`);
+      const safeW = Math.max(1, Math.round(totalW));
+      const safeH = Math.max(1, Math.round(totalH));
+      stripEl.style.width = `${safeW}px`;
+      stripEl.style.height = `${safeH}px`;
+
+      const panes = computeSplitLayout(safeW, safeH, weights, gap, padX, padY);
+      stripEl.querySelectorAll('.welcome-split-pane').forEach((paneEl, i) => {
+        const geom = panes[i];
+        if (!geom) return;
+        paneEl.style.left = `${geom.left}px`;
+        paneEl.style.top = `${geom.top}px`;
+        paneEl.style.width = `${geom.width}px`;
+        paneEl.style.height = `${geom.height}px`;
+
+        const img = paneEl.querySelector('img');
+        if (img) {
+          img.style.left = `${-geom.left}px`;
+          img.style.top = `${-geom.top}px`;
+          img.style.width = `${safeW}px`;
+          img.style.height = `${safeH}px`;
+        }
+      });
+    }
 
     function extractFileName(item) {
       if (item.name) return String(item.name);
@@ -193,25 +330,28 @@
       return imgEl.naturalWidth / imgEl.naturalHeight >= PANORAMA_MIN_RATIO;
     }
 
-    let mode = 'static'; // 'three-panel' | 'panorama' | 'static'
+    let mode = 'static';
     let isPanEnabled = false;
     let lightboxItems = rawImages.length
       ? rawImages
       : [{ src: window.JOURNEY_FALLBACK_IMG, caption: cfg.title || 'Ảnh mở đầu' }];
     let activePanel = 0;
+    let panelRestingX = [0, 0, 0];
     let currentX = 0;
     let minX = 0;
     let maxX = 0;
-    let viewportW = viewport.clientWidth || window.innerWidth;
+    let { w: viewportW, h: viewportH } = getViewportSize();
+    let panoramaRatio = 0;
+    let panoramaWeights = [];
     let suppressClick = false;
     let suppressTimer = null;
 
-    function setTrackX(x, instant) {
+    function setTrackX(x, instant, keepInstant) {
       if (instant) track.classList.add('is-instant');
       else track.classList.remove('is-instant');
       currentX = x;
       track.style.transform = `translate3d(${x.toFixed(1)}px, 0, 0)`;
-      if (instant) {
+      if (instant && !keepInstant) {
         void track.offsetWidth;
         track.classList.remove('is-instant');
       }
@@ -219,44 +359,104 @@
 
     function updatePanUI() {
       viewport.classList.toggle('is-pannable', isPanEnabled);
-      controlsEl.classList.toggle('is-hidden', mode !== 'panorama' || !isPanEnabled);
-      prevBtn.classList.toggle('is-hidden', !isPanEnabled);
-      nextBtn.classList.toggle('is-hidden', !isPanEnabled);
-      progressEl.classList.toggle('is-hidden', mode !== 'panorama' || !isPanEnabled);
+      if (controlsEl) controlsEl.classList.toggle('is-hidden', mode !== 'panorama' || !isPanEnabled);
+      if (prevBtn) prevBtn.classList.toggle('is-hidden', !isPanEnabled);
+      if (nextBtn) nextBtn.classList.toggle('is-hidden', !isPanEnabled);
+      if (progressEl) progressEl.classList.toggle('is-hidden', mode !== 'panorama' || !isPanEnabled);
 
       if (!isPanEnabled) return;
 
       if (mode === 'three-panel') {
-        prevBtn.disabled = activePanel <= 0;
-        nextBtn.disabled = activePanel >= 2;
+        if (prevBtn) prevBtn.disabled = activePanel <= 0;
+        if (nextBtn) nextBtn.disabled = activePanel >= 2;
       } else if (mode === 'panorama') {
-        prevBtn.disabled = currentX >= maxX - 4;
-        nextBtn.disabled = currentX <= minX + 4;
-        const span = Math.max(1, maxX - minX);
-        const ratio = Math.max(0, Math.min(1, (maxX - currentX) / span));
-        const thumbTravel = (100 / 38 - 1) * 100; // ứng với width: 38%
-        progressThumb.style.transform = `translateX(${(ratio * thumbTravel).toFixed(1)}%)`;
+        if (prevBtn) prevBtn.disabled = currentX >= maxX - 4;
+        if (nextBtn) nextBtn.disabled = currentX <= minX + 4;
+        if (progressThumb) {
+          const span = Math.max(1, maxX - minX);
+          const ratio = clamp((maxX - currentX) / span, 0, 1);
+          const thumbTravel = (100 / 38 - 1) * 100;
+          progressThumb.style.transform = `translateX(${(ratio * thumbTravel).toFixed(1)}%)`;
+        }
       }
+    }
+
+    function syncThreePanelActiveClasses() {
+      track.querySelectorAll('.welcome-split-card').forEach((card, i) => {
+        card.classList.toggle('is-center-card', i === activePanel);
+      });
     }
 
     function goToPanel(idx, instant) {
       if (mode !== 'three-panel') return;
       activePanel = Math.max(0, Math.min(2, idx));
-      viewportW = viewport.clientWidth || window.innerWidth;
-      setTrackX(-activePanel * viewportW, Boolean(instant));
+      viewportW = getViewportSize().w;
+      const targetX = panelRestingX[activePanel] !== undefined
+        ? panelRestingX[activePanel]
+        : -activePanel * viewportW;
+      syncThreePanelActiveClasses();
+      setTrackX(targetX, Boolean(instant));
       updatePanUI();
     }
 
     function recalcLayout(preserveRatio) {
-      viewportW = viewport.clientWidth || window.innerWidth;
+      const sz = getViewportSize();
+      viewportW = sz.w;
+      viewportH = sz.h;
+
       if (mode === 'three-panel') {
-        minX = -2 * viewportW;
-        maxX = 0;
+        if (useSplitPanels) {
+          const { gap, radius, padY } = getSplitMetrics(viewportW, 3);
+          viewport.style.setProperty('--split-radius', `${radius}px`);
+          const peek = Math.round(clamp(viewportW * 0.078, 28, 118));
+          const cardW = Math.max(120, Math.round(viewportW - peek * 2 - gap * 2));
+          const cardH = Math.max(120, Math.round(viewportH - padY * 2));
+          const padX = gap;
+          const totalTrackW = padX * 2 + cardW * 3 + gap * 2;
+
+          track.style.width = `${totalTrackW}px`;
+          track.style.padding = `${padY}px ${padX}px`;
+          track.style.gap = `${gap}px`;
+
+          track.querySelectorAll('.welcome-split-card').forEach((card) => {
+            card.style.width = `${cardW}px`;
+            card.style.height = `${cardH}px`;
+            card.style.flex = `0 0 ${cardW}px`;
+          });
+
+          panelRestingX = [
+            0,
+            Math.round((viewportW - totalTrackW) / 2),
+            Math.round(viewportW - totalTrackW)
+          ];
+          maxX = panelRestingX[0];
+          minX = panelRestingX[2];
+        } else {
+          track.style.width = '';
+          track.style.padding = '';
+          track.style.gap = '';
+          panelRestingX = [0, -viewportW, -2 * viewportW];
+          maxX = 0;
+          minX = -2 * viewportW;
+        }
         isPanEnabled = true;
-        setTrackX(-activePanel * viewportW, true);
+        syncThreePanelActiveClasses();
+        setTrackX(panelRestingX[activePanel], true);
       } else if (mode === 'panorama') {
-        const panoImg = track.querySelector('.welcome-panorama-img');
-        const renderedW = panoImg ? panoImg.getBoundingClientRect().width : viewportW;
+        track.style.width = '';
+        track.style.padding = '';
+        track.style.gap = '';
+        const stripEl = track.querySelector('.welcome-split-strip');
+        let renderedW = viewportW;
+
+        if (useSplitPanels && stripEl && panoramaRatio > 0) {
+          renderedW = Math.max(viewportW, Math.round(viewportH * panoramaRatio));
+          applySplitStripLayout(stripEl, renderedW, viewportH, panoramaWeights);
+        } else {
+          const panoImg = track.querySelector('.welcome-panorama-img');
+          renderedW = panoImg ? panoImg.getBoundingClientRect().width : viewportW;
+        }
+
         const overflow = Math.max(0, renderedW - viewportW);
         if (overflow > 4) {
           const oldSpan = maxX - minX;
@@ -264,7 +464,7 @@
           minX = -overflow;
           maxX = 0;
           isPanEnabled = true;
-          setTrackX(-overflow * Math.max(0, Math.min(1, prevProgress)), true);
+          setTrackX(-overflow * clamp(prevProgress, 0, 1), true);
         } else {
           minX = 0;
           maxX = 0;
@@ -272,6 +472,13 @@
           setTrackX(0, true);
         }
       } else {
+        track.style.width = '';
+        track.style.padding = '';
+        track.style.gap = '';
+        const stripEl = track.querySelector('.welcome-split-strip');
+        if (useSplitPanels && stripEl) {
+          applySplitStripLayout(stripEl, viewportW, viewportH, staticWeights);
+        }
         minX = 0;
         maxX = 0;
         isPanEnabled = false;
@@ -280,27 +487,40 @@
       updatePanUI();
     }
 
-    // Nhánh IF 1: đủ 3 ảnh mang tên left - center - right
+    function renderStaticFallback(caption) {
+      mode = 'static';
+      isPanEnabled = false;
+      track.className = 'welcome-bg-track mode-static';
+      track.innerHTML = `
+        <div class="welcome-bg-panel">
+          <img src="${escapeHtml(window.JOURNEY_FALLBACK_IMG)}" alt="${escapeHtml(caption)}" data-welcome-managed="1" data-fallback-applied="1" loading="eager" decoding="async" draggable="false" />
+        </div>
+      `;
+      recalcLayout(false);
+    }
+
     const orderedThree = getOrderedThreePanels(rawImages);
     if (orderedThree) {
       mode = 'three-panel';
       isPanEnabled = true;
       lightboxItems = orderedThree;
-      activePanel = 1; // Mở web dừng đúng ở bức CENTER làm tâm điểm
+      activePanel = 1;
 
-      track.className = 'welcome-bg-track mode-three-panel';
+      track.className = useSplitPanels
+        ? 'welcome-bg-track mode-three-panel mode-three-panel-split'
+        : 'welcome-bg-track mode-three-panel';
       track.innerHTML = orderedThree
-        .map(
-          (item, idx) => `
-          <div class="welcome-bg-panel">
-            <img src="${escapeHtml(item.src)}" alt="${escapeHtml(item.caption)}" loading="eager" decoding="async" draggable="false" data-panel-idx="${idx}" />
-          </div>`
-        )
+        .map((item, idx) => {
+          const itemClass = useSplitPanels ? 'welcome-split-card' : 'welcome-bg-panel';
+          return `
+            <div class="${itemClass}" data-panel-idx="${idx}" style="--split-i:${idx};">
+              <img src="${escapeHtml(item.src)}" alt="${escapeHtml(item.caption)}" loading="eager" decoding="async" draggable="false" />
+            </div>`;
+        })
         .join('');
 
-      goToPanel(1, true);
+      recalcLayout(false);
     } else {
-      // Nhánh IF 2: ảnh đơn — kiểm tra tỉ lệ 21:9
       const primary = rawImages[0] || {
         src: window.JOURNEY_FALLBACK_IMG,
         name: '',
@@ -310,42 +530,62 @@
       isPanEnabled = false;
       lightboxItems = rawImages.length ? rawImages : [primary];
 
-      track.className = 'welcome-bg-track mode-static';
-      track.innerHTML = `
-        <div class="welcome-bg-panel">
-          <img id="welcomeSingleImg" src="${escapeHtml(primary.src)}" alt="${escapeHtml(primary.caption)}" loading="eager" decoding="async" draggable="false" />
-        </div>
-      `;
+      if (useSplitPanels) {
+        track.className = 'welcome-bg-track mode-static-split';
+        track.innerHTML = buildSplitStripHtml(primary.src, primary.caption, staticWeights.length);
+      } else {
+        track.className = 'welcome-bg-track mode-static';
+        track.innerHTML = `
+          <div class="welcome-bg-panel">
+            <img id="welcomeSingleImg" src="${escapeHtml(primary.src)}" alt="${escapeHtml(primary.caption)}" data-welcome-managed="1" loading="eager" decoding="async" draggable="false" />
+          </div>
+        `;
+      }
 
-      const singleImg = document.getElementById('welcomeSingleImg');
+      const probeImg = track.querySelector('img');
+      let singleEvaluated = false;
+
       const evaluateSingleRatio = () => {
-        if (singleImg.dataset.fallbackApplied === '1') {
-          mode = 'static';
-          track.className = 'welcome-bg-track mode-static';
-          singleImg.className = '';
-          recalcLayout(false);
-          return;
-        }
-        if (isUltrawide21x9(singleImg)) {
+        if (singleEvaluated || !probeImg) return;
+        singleEvaluated = true;
+
+        if (isUltrawide21x9(probeImg)) {
           mode = 'panorama';
-          track.className = 'welcome-bg-track mode-panorama';
-          singleImg.className = 'welcome-panorama-img';
-          requestAnimationFrame(() => recalcLayout(false));
+          panoramaRatio = probeImg.naturalWidth / probeImg.naturalHeight;
+          if (useSplitPanels) {
+            const sz = getViewportSize();
+            const estRenderedW = sz.h * panoramaRatio;
+            const hasCustomPanoCount = cfg.panoramaSplitCount !== undefined && cfg.panoramaSplitCount !== null && cfg.panoramaSplitCount !== '';
+            const panoCount = hasCustomPanoCount
+              ? clampSplitCount(cfg.panoramaSplitCount)
+              : Math.max(3, Math.min(5, Math.round(estRenderedW / Math.max(1, sz.w * 0.44))));
+            panoramaWeights = Array(panoCount).fill(1);
+            activeSplitCount = panoCount;
+            track.className = 'welcome-bg-track mode-panorama mode-panorama-split';
+            track.innerHTML = buildSplitStripHtml(primary.src, primary.caption, panoCount);
+            recalcLayout(false);
+          } else {
+            track.className = 'welcome-bg-track mode-panorama';
+            probeImg.className = 'welcome-panorama-img';
+            requestAnimationFrame(() => recalcLayout(false));
+          }
         } else {
           mode = 'static';
-          track.className = 'welcome-bg-track mode-static';
-          singleImg.className = '';
+          activeSplitCount = staticWeights.length;
           recalcLayout(false);
         }
       };
 
-      if (singleImg) {
-        singleImg.addEventListener('load', evaluateSingleRatio);
-        if (singleImg.complete && singleImg.naturalWidth > 0) {
+      if (probeImg) {
+        probeImg.addEventListener('load', evaluateSingleRatio);
+        probeImg.addEventListener('error', () => renderStaticFallback(primary.caption));
+        if (probeImg.complete && probeImg.naturalWidth > 0) {
           evaluateSingleRatio();
         }
       }
-      updatePanUI();
+      if (!singleEvaluated) {
+        recalcLayout(false);
+      }
     }
 
     function openCurrentWelcomeLightbox(triggerEl) {
@@ -359,16 +599,15 @@
         goToPanel(activePanel + direction, false);
       } else if (mode === 'panorama') {
         const step = Math.max(180, viewportW * 0.55);
-        const target = Math.max(minX, Math.min(maxX, currentX - direction * step));
+        const target = clamp(currentX - direction * step, minX, maxX);
         setTrackX(target, false);
         updatePanUI();
       }
     }
 
-    prevBtn.addEventListener('click', () => stepPan(-1));
-    nextBtn.addEventListener('click', () => stepPan(1));
+    if (prevBtn) prevBtn.addEventListener('click', () => stepPan(-1));
+    if (nextBtn) nextBtn.addEventListener('click', () => stepPan(1));
 
-    // Kéo chuột / vuốt ngang bằng Pointer Events (tự nhường cuộn dọc cho scroll-snap)
     let pointerActive = false;
     let pointerId = null;
     let startX = 0;
@@ -409,6 +648,7 @@
         } else {
           gestureAxis = 'y';
           pointerActive = false;
+          pointerId = null;
           return;
         }
       }
@@ -426,23 +666,28 @@
       if (nextX > maxX) nextX = maxX + (nextX - maxX) * 0.22;
       else if (nextX < minX) nextX = minX + (nextX - minX) * 0.22;
 
-      setTrackX(nextX, true);
+      setTrackX(nextX, true, true);
       if (mode === 'panorama') updatePanUI();
     }
 
     function onPointerEnd(e) {
-      if (e.pointerId !== pointerId) return;
+      if (!pointerActive || e.pointerId !== pointerId) return;
       const wasHorizontalDrag = gestureAxis === 'x';
       const dx = e.clientX - startX;
       pointerActive = false;
+      pointerId = null;
       gestureAxis = null;
       viewport.classList.remove('is-dragging');
 
       if (viewport.releasePointerCapture) {
         try { viewport.releasePointerCapture(e.pointerId); } catch (_err) {}
       }
-
       if (!wasHorizontalDrag) return;
+
+      if (track.classList.contains('is-instant')) {
+        void track.offsetWidth;
+        track.classList.remove('is-instant');
+      }
 
       if (mode === 'three-panel') {
         const threshold = Math.min(85, viewportW * 0.16);
@@ -451,7 +696,7 @@
         else goToPanel(activePanel, false);
       } else if (mode === 'panorama') {
         const momentum = velocityX * 190;
-        const target = Math.max(minX, Math.min(maxX, currentX + momentum));
+        const target = clamp(currentX + momentum, minX, maxX);
         setTrackX(target, false);
         updatePanUI();
       }
@@ -465,9 +710,18 @@
     viewport.addEventListener('pointerup', onPointerEnd);
     viewport.addEventListener('pointercancel', onPointerEnd);
 
-    // Nhấn trực tiếp vào nền để xem chi tiết toàn bộ ảnh
     viewport.addEventListener('click', (e) => {
       if (suppressClick || e.target.closest('button, a')) return;
+      if (mode === 'three-panel') {
+        const clickedCard = e.target.closest('.welcome-split-card, .welcome-bg-panel');
+        if (clickedCard) {
+          const cardIdx = Number(clickedCard.dataset.panelIdx);
+          if (Number.isFinite(cardIdx) && cardIdx !== activePanel) {
+            goToPanel(cardIdx, false);
+            return;
+          }
+        }
+      }
       openCurrentWelcomeLightbox(viewport);
     });
 
@@ -479,6 +733,16 @@
       }
     });
 
+    // Theo dõi cả thay đổi kích thước khung preview iframe (ResizeObserver)
+    if (window.ResizeObserver) {
+      let roRaf = null;
+      const ro = new ResizeObserver(() => {
+        if (roRaf) cancelAnimationFrame(roRaf);
+        roRaf = requestAnimationFrame(() => recalcLayout(true));
+      });
+      ro.observe(viewport);
+    }
+
     welcomePanApi = {
       recalc: () => recalcLayout(true),
       step: stepPan,
@@ -488,18 +752,18 @@
 
   function renderLightboxSlide() {
     const item = activeLightboxItems[activeLightboxIdx];
-    if (!item) return;
+    if (!item || !lightboxImg) return;
 
     const total = activeLightboxItems.length;
     const hasMany = total > 1;
-    lightboxPrev.classList.toggle('is-hidden', !hasMany);
-    lightboxNext.classList.toggle('is-hidden', !hasMany);
-    lightboxCounter.classList.toggle('is-hidden', !hasMany);
-    if (hasMany) {
-      lightboxCounter.textContent = `${activeLightboxIdx + 1} / ${total}`;
+    if (lightboxPrev) lightboxPrev.classList.toggle('is-hidden', !hasMany);
+    if (lightboxNext) lightboxNext.classList.toggle('is-hidden', !hasMany);
+    if (lightboxCounter) {
+      lightboxCounter.classList.toggle('is-hidden', !hasMany);
+      if (hasMany) lightboxCounter.textContent = `${activeLightboxIdx + 1} / ${total}`;
     }
 
-    lightboxCaption.textContent = item.caption || '';
+    if (lightboxCaption) lightboxCaption.textContent = item.caption || '';
     lightboxImg.alt = item.caption || 'Xem phóng to';
 
     const targetSrc = item.src || window.JOURNEY_FALLBACK_IMG;
@@ -521,13 +785,13 @@
   }
 
   function closeLightbox() {
-    if (!lightboxModal.classList.contains('is-open')) return;
+    if (!lightboxModal || !lightboxModal.classList.contains('is-open')) return;
     lightboxModal.classList.remove('is-open');
     lightboxModal.setAttribute('aria-hidden', 'true');
 
     const token = ++lightboxClearToken;
     setTimeout(() => {
-      if (token === lightboxClearToken && !lightboxModal.classList.contains('is-open')) {
+      if (token === lightboxClearToken && !lightboxModal.classList.contains('is-open') && lightboxImg) {
         lightboxImg.removeAttribute('src');
         lightboxImg.style.opacity = '1';
       }
@@ -540,16 +804,16 @@
   }
 
   function openLightboxWithItems(items, startIdx, triggerEl) {
-    if (!Array.isArray(items) || !items.length) return;
+    if (!lightboxModal || !Array.isArray(items) || !items.length) return;
     lightboxClearToken++;
     activeLightboxItems = items;
-    activeLightboxIdx = Math.max(0, Math.min(startIdx, items.length - 1));
+    activeLightboxIdx = clamp(startIdx, 0, items.length - 1);
     lightboxTriggerEl = triggerEl || null;
 
     renderLightboxSlide();
     lightboxModal.classList.add('is-open');
     lightboxModal.setAttribute('aria-hidden', 'false');
-    lightboxClose.focus({ preventScroll: true });
+    if (lightboxClose) lightboxClose.focus({ preventScroll: true });
   }
 
   function openLightbox(stageIdx, photoIdx, triggerEl) {
@@ -606,7 +870,6 @@
     const layout = m.layout || 'collage';
     const charStyle = buildCharStyleVars(m);
 
-    // 1. Mốc 01: Tách lớp nhân vật 3 tầng qua đường cắt chéo
     if (layout === 'diagonal-split') {
       return `
         <section id="node-${escapeHtml(m.id)}" class="journey-screen screen-diagonal-split" data-screen-type="milestone" data-stage-idx="${idx}" data-hero-mode="true">
@@ -627,7 +890,6 @@
       `;
     }
 
-    // 2. Mốc 02: Tạp chí — chữ khổng lồ kẹp giữa nền & nhân vật PNG
     if (layout === 'hero-magazine') {
       return `
         <section id="node-${escapeHtml(m.id)}" class="journey-screen screen-hero-magazine" data-screen-type="milestone" data-stage-idx="${idx}" data-hero-mode="true">
@@ -644,7 +906,6 @@
       `;
     }
 
-    // 3. Mốc 05: Rạp phim letterbox + parallax mượt bằng rAF
     if (layout === 'hero-cinema') {
       return `
         <section id="node-${escapeHtml(m.id)}" class="journey-screen screen-hero-cinema" data-screen-type="milestone" data-stage-idx="${idx}" data-hero-mode="true">
@@ -663,7 +924,6 @@
       `;
     }
 
-    // 4. Mốc 08: Classic full-screen hero
     if (layout === 'hero') {
       return `
         <section id="node-${escapeHtml(m.id)}" class="journey-screen screen-hero-classic" data-screen-type="milestone" data-stage-idx="${idx}" data-hero-mode="true">
@@ -680,8 +940,7 @@
       `;
     }
 
-    // 5. Collage Nodes (03, 04, 06, 07, 09) — hỗ trợ cả ảnh và video, không border
-    const items = Array.isArray(m.photos) ? m.photos : [];
+    const items = Array.isArray(m.photos) ? m.photos.filter((item) => item && item.src) : [];
     const animClass = m.animation || 'anim-zoom-pop';
     const countAttr = items.length >= 4 ? 'many' : String(items.length);
     const layoutClass = items.length === 0 ? 'collage-layout is-single-col' : 'collage-layout';
@@ -740,13 +999,7 @@
     dynamicMount.innerHTML = milestones.map((m, idx) => renderMilestoneSection(m, idx)).join('');
     screens = Array.from(container.querySelectorAll('.journey-screen'));
     milestoneEls = Array.from(dynamicMount.querySelectorAll('.journey-screen'));
-    measureNodeCenters();
     attachImageFallbacks();
-  }
-
-  function measureNodeCenters() {
-    const buttons = horizontalNodesEl.querySelectorAll('.h-node-btn');
-    nodeCenters = Array.from(buttons).map((btn) => btn.offsetLeft + btn.offsetWidth / 2);
   }
 
   function setCssVarIfChanged(el, name, nextVal) {
@@ -760,19 +1013,22 @@
     el.style.setProperty(name, nextVal);
   }
 
-  function clamp(v, min, max) {
-    return Math.max(min, Math.min(max, v));
+  // GPU scaleX mượt tuyệt đối (không reflow layout)
+  function setTrackFillRatio(ratio, scrub) {
+    const safeRatio = clamp(ratio, 0, 1);
+    trackFillEl.classList.toggle('is-scrubbing', Boolean(scrub));
+    trackFillEl.style.transform = `translateY(-50%) scaleX(${safeRatio.toFixed(4)})`;
   }
 
-  // Cập nhật thanh tiến trình timeline bám sát vị trí cuộn giữa các chặng
   function updateTrackFillSmooth(containerTop, tops) {
-    if (nodeCenters.length < 2 || milestoneEls.length < 2) return;
-    if (nodeCenters[0] === 0 && nodeCenters[1] === 0) measureNodeCenters();
-    if (nodeCenters[0] === nodeCenters[1]) return;
+    if (milestoneEls.length < 2) {
+      setTrackFillRatio(0, false);
+      return;
+    }
 
-    let floatIdx = 0;
     const relTops = tops.map((t) => t - containerTop);
     const lastIdx = milestoneEls.length - 1;
+    let floatIdx = 0;
 
     if (relTops[0] >= 0) {
       floatIdx = 0;
@@ -788,18 +1044,9 @@
       }
     }
 
-    const lo = Math.floor(floatIdx);
-    const hi = Math.min(lastIdx, Math.ceil(floatIdx));
-    const frac = floatIdx - lo;
-    const startCenter = nodeCenters[0];
-    const targetCenter = nodeCenters[lo] + (nodeCenters[hi] - nodeCenters[lo]) * frac;
-
-    trackFillEl.classList.add('is-scrubbing');
-    trackFillEl.style.left = `${startCenter}px`;
-    trackFillEl.style.width = `${Math.max(0, targetCenter - startCenter).toFixed(1)}px`;
+    setTrackFillRatio(floatIdx / lastIdx, true);
   }
 
-  // Parallax nhẹ theo lực cuộn + rèm Chặng 05 tách/khép mượt liên tục
   function runScrollFx() {
     scrollFxRaf = null;
     if (!screens.length) return;
@@ -808,11 +1055,9 @@
     const vh = Math.max(1, cRect.height);
     const reduce = prefersReducedMotion();
 
-    // Pha đọc layout toàn bộ 1 lượt để tránh layout thrashing
     const screenTops = screens.map((el) => el.getBoundingClientRect().top);
     const milestoneTops = milestoneEls.map((el) => el.getBoundingClientRect().top);
 
-    // Pha ghi CSS variables cho parallax & rèm Chặng 05
     for (let i = 0; i < screens.length; i++) {
       const el = screens[i];
       const rawP = (screenTops[i] - cRect.top) / vh;
@@ -830,7 +1075,6 @@
         setCssVarIfChanged(el, '--p', p.toFixed(3));
       } else if (el.classList.contains('screen-hero-cinema')) {
         el.classList.add('has-scroll-fx');
-        // Smoothstep: |p| >= 0.85 đóng kín, |p| <= 0.12 mở hết cỡ letterbox
         const t = clamp((0.85 - Math.abs(rawP)) / (0.85 - 0.12), 0, 1);
         const open = t * t * (3 - 2 * t);
         const textT = clamp((open - 0.25) / 0.75, 0, 1);
@@ -849,24 +1093,6 @@
     if (scrollFxRaf === null) {
       scrollFxRaf = requestAnimationFrame(runScrollFx);
     }
-  }
-
-  // Tính chính xác left & width của vạch fill dựa trên tâm nút đầu và nút đang đứng
-  function updateTrackFillPosition(activeStageIdx) {
-    measureNodeCenters();
-    if (nodeCenters.length < 2) {
-      trackFillEl.style.width = '0px';
-      return;
-    }
-    const startCenter = nodeCenters[0];
-    trackFillEl.classList.remove('is-scrubbing');
-    trackFillEl.style.left = `${startCenter}px`;
-    if (activeStageIdx <= 0) {
-      trackFillEl.style.width = '0px';
-      return;
-    }
-    const activeCenter = nodeCenters[Math.min(activeStageIdx, nodeCenters.length - 1)];
-    trackFillEl.style.width = `${Math.max(0, activeCenter - startCenter)}px`;
   }
 
   function updateTimelineUI(activeStageIdx, isHeroMode) {
@@ -893,14 +1119,12 @@
       const isActive = idx === activeStageIdx;
       btn.classList.toggle('is-active', isActive);
       btn.classList.toggle('is-passed', idx < activeStageIdx);
-      if (isActive) {
-        btn.setAttribute('aria-current', 'step');
-      } else {
-        btn.removeAttribute('aria-current');
-      }
+      if (isActive) btn.setAttribute('aria-current', 'step');
+      else btn.removeAttribute('aria-current');
     });
 
-    updateTrackFillPosition(activeStageIdx);
+    const pct = total > 1 ? activeStageIdx / (total - 1) : 1;
+    setTrackFillRatio(pct, false);
   }
 
   function activateScreen(el) {
@@ -929,7 +1153,7 @@
         bestEl = el;
       }
     });
-    if (bestEl && bestScore >= 0.25) {
+    if (bestEl && bestScore >= 0.22) {
       activateScreen(bestEl);
     }
   }
@@ -944,6 +1168,7 @@
       isJumping = false;
       jumpTargetEl = null;
       trackFillEl.classList.remove('is-scrubbing');
+      syncActiveFromRatios();
     }
   }
 
@@ -963,16 +1188,14 @@
       return;
     }
 
-    // Kéo dài mượt theo khoảng cách nhưng giới hạn <= 900ms để nhảy xa không bị lê thê
     const steps = Math.abs(dist) / Math.max(1, container.clientHeight);
-    const duration = Math.min(900, Math.max(480, 400 + steps * 70));
+    const duration = Math.min(880, Math.max(460, 390 + steps * 68));
     const startTime = performance.now();
 
     container.classList.add('is-gliding');
 
     function frame(now) {
       const t = clamp((now - startTime) / duration, 0, 1);
-      // easeInOutCubic: tăng tốc mềm ở đầu, hạ cánh rất êm ở cuối
       const eased = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
       container.scrollTop = startTop + dist * eased;
       runScrollFx();
@@ -997,7 +1220,6 @@
     const isSwitchingScreen = targetIdx !== -1 && targetIdx !== currentScreenIdx;
     if (targetIdx !== -1) currentScreenIdx = targetIdx;
 
-    // Nạp sớm ảnh của chặng đích để nhảy thẳng trên timeline không bị chớp trống
     screenEl.querySelectorAll('img[loading="lazy"]').forEach((img) => {
       img.loading = 'eager';
     });
@@ -1024,34 +1246,48 @@
     });
   }
 
-  // Parallax theo chuột cho Mốc 05 (hero-cinema) mượt bằng rAF
+  // Mouse parallax Mốc 05 nội suy lerp mượt như lụa (tự dừng khi tới đích)
   function setupCinemaParallax() {
     if (prefersReducedMotion()) return;
     dynamicMount.querySelectorAll('.screen-hero-cinema').forEach((cinemaEl) => {
       const layer = cinemaEl.querySelector('.cinema-parallax-layer');
       if (!layer) return;
       let rafId = null;
+      let curX = 0;
+      let curY = 0;
       let targetX = 0;
       let targetY = 0;
 
-      const apply = () => {
-        rafId = null;
-        layer.style.transform = `translate3d(${targetX.toFixed(1)}px, ${targetY.toFixed(1)}px, 0) scale(1.06)`;
+      const step = () => {
+        curX += (targetX - curX) * 0.12;
+        curY += (targetY - curY) * 0.12;
+        layer.style.transform = `translate3d(${curX.toFixed(2)}px, ${curY.toFixed(2)}px, 0) scale(1.06)`;
+        if (Math.abs(targetX - curX) > 0.1 || Math.abs(targetY - curY) > 0.1) {
+          rafId = requestAnimationFrame(step);
+        } else {
+          curX = targetX;
+          curY = targetY;
+          rafId = null;
+        }
+      };
+
+      const kick = () => {
+        if (rafId === null) rafId = requestAnimationFrame(step);
       };
 
       cinemaEl.addEventListener('mousemove', (e) => {
         const rect = cinemaEl.getBoundingClientRect();
         const nx = (e.clientX - rect.left) / Math.max(1, rect.width) - 0.5;
         const ny = (e.clientY - rect.top) / Math.max(1, rect.height) - 0.5;
-        targetX = -nx * 24;
+        targetX = -nx * 26;
         targetY = -ny * 18;
-        if (rafId === null) rafId = requestAnimationFrame(apply);
+        kick();
       });
 
       cinemaEl.addEventListener('mouseleave', () => {
         targetX = 0;
         targetY = 0;
-        if (rafId === null) rafId = requestAnimationFrame(apply);
+        kick();
       });
     });
   }
@@ -1079,9 +1315,6 @@
       });
     }
 
-    // IntersectionObserver kích hoạt animation khi chặng thực sự vào khung hình
-    // (hỗ trợ cả chặng collage rất cao trên mobile bằng visibleViewportFrac)
-    // và gỡ .is-active khi khuất hẳn để cuộn lại vẫn thấy animation chạy mượt
     const observer = new IntersectionObserver(
       (entries) => {
         const vh = Math.max(1, container.clientHeight);
@@ -1090,7 +1323,7 @@
           const visibleViewportFrac = entry.intersectionRect ? entry.intersectionRect.height / vh : 0;
           ratios.set(entry.target, Math.max(visibleRatio, visibleViewportFrac));
 
-          if (visibleRatio >= 0.32 || visibleViewportFrac >= 0.42) {
+          if (visibleRatio >= 0.22 || visibleViewportFrac >= 0.32) {
             if (!isJumping || entry.target === jumpTargetEl) {
               entry.target.classList.add('is-active');
             }
@@ -1104,7 +1337,7 @@
       },
       {
         root: container,
-        threshold: [0, 0.01, 0.15, 0.32, 0.45, 0.6, 0.8]
+        threshold: [0, 0.01, 0.12, 0.22, 0.35, 0.55, 0.8]
       }
     );
 
@@ -1122,24 +1355,17 @@
       if (resizeRaf) cancelAnimationFrame(resizeRaf);
       resizeRaf = requestAnimationFrame(() => {
         if (welcomePanApi) welcomePanApi.recalc();
-        measureNodeCenters();
         runScrollFx();
-        const active = screens[currentScreenIdx];
-        if (active && active.dataset.screenType === 'milestone') {
-          updateTrackFillPosition(Number(active.dataset.stageIdx));
-        }
       });
     });
 
-    // Căn lại khung nền Welcome và parallax sau khi toàn bộ stylesheet/ảnh ổn định
     window.addEventListener('load', () => {
       if (welcomePanApi) welcomePanApi.recalc();
-      measureNodeCenters();
       runScrollFx();
     });
 
     window.addEventListener('keydown', (e) => {
-      if (lightboxModal.classList.contains('is-open')) {
+      if (lightboxModal && lightboxModal.classList.contains('is-open')) {
         if (e.key === 'Escape') {
           closeLightbox();
         } else if (e.key === 'ArrowLeft') {
@@ -1167,7 +1393,6 @@
         return;
       }
 
-      // Không cướp phím mũi tên khi đang tua audio/video hoặc gõ input
       const tag = e.target && e.target.tagName ? e.target.tagName : '';
       if (['INPUT', 'TEXTAREA', 'SELECT', 'AUDIO', 'VIDEO'].includes(tag) || (e.target && e.target.isContentEditable)) {
         return;
@@ -1198,7 +1423,6 @@
       }
     });
 
-    // Auto audio ducking đếm theo Set element để nhiều media không xung đột
     container.addEventListener(
       'play',
       (e) => {
@@ -1227,55 +1451,66 @@
       openLightbox(Number(btn.dataset.stageIdx), Number(btn.dataset.photoIdx), btn);
     });
 
-    lightboxImg.addEventListener('load', () => {
-      lightboxImg.style.opacity = '1';
-    });
-    lightboxImg.addEventListener('error', () => {
-      if (!lightboxModal.classList.contains('is-open')) return;
-      if (lightboxImg.getAttribute('src') !== window.JOURNEY_FALLBACK_IMG) {
-        lightboxImg.src = window.JOURNEY_FALLBACK_IMG;
-      }
-      lightboxImg.style.opacity = '1';
-    });
-
-    lightboxClose.addEventListener('click', closeLightbox);
-    lightboxPrev.addEventListener('click', () => stepLightbox(-1));
-    lightboxNext.addEventListener('click', () => stepLightbox(1));
-    lightboxModal.addEventListener('click', (e) => {
-      if (e.target === lightboxModal) closeLightbox();
-    });
-
-    let touchStartX = null;
-    let touchStartY = null;
-    lightboxModal.addEventListener(
-      'touchstart',
-      (e) => {
-        if (e.touches.length === 1) {
-          touchStartX = e.touches[0].clientX;
-          touchStartY = e.touches[0].clientY;
+    if (lightboxImg) {
+      lightboxImg.addEventListener('load', () => {
+        lightboxImg.style.opacity = '1';
+      });
+      lightboxImg.addEventListener('error', () => {
+        if (!lightboxModal || !lightboxModal.classList.contains('is-open')) return;
+        if (lightboxImg.getAttribute('src') !== window.JOURNEY_FALLBACK_IMG) {
+          lightboxImg.src = window.JOURNEY_FALLBACK_IMG;
         }
-      },
-      { passive: true }
-    );
-    lightboxModal.addEventListener(
-      'touchend',
-      (e) => {
-        if (touchStartX === null || touchStartY === null || e.changedTouches.length !== 1) return;
-        const dx = e.changedTouches[0].clientX - touchStartX;
-        const dy = e.changedTouches[0].clientY - touchStartY;
-        touchStartX = null;
-        touchStartY = null;
-        if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.25) {
-          stepLightbox(dx < 0 ? 1 : -1);
-        }
-      },
-      { passive: true }
-    );
+        lightboxImg.style.opacity = '1';
+      });
+    }
+
+    if (lightboxClose) lightboxClose.addEventListener('click', closeLightbox);
+    if (lightboxPrev) lightboxPrev.addEventListener('click', () => stepLightbox(-1));
+    if (lightboxNext) lightboxNext.addEventListener('click', () => stepLightbox(1));
+    if (lightboxModal) {
+      lightboxModal.addEventListener('click', (e) => {
+        if (e.target === lightboxModal) closeLightbox();
+      });
+
+      let touchStartX = null;
+      let touchStartY = null;
+      lightboxModal.addEventListener(
+        'touchstart',
+        (e) => {
+          if (e.touches.length === 1) {
+            touchStartX = e.touches[0].clientX;
+            touchStartY = e.touches[0].clientY;
+          }
+        },
+        { passive: true }
+      );
+      lightboxModal.addEventListener(
+        'touchend',
+        (e) => {
+          if (touchStartX === null || touchStartY === null || e.changedTouches.length !== 1) return;
+          const dx = e.changedTouches[0].clientX - touchStartX;
+          const dy = e.changedTouches[0].clientY - touchStartY;
+          touchStartX = null;
+          touchStartY = null;
+          if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.25) {
+            stepLightbox(dx < 0 ? 1 : -1);
+          }
+        },
+        { passive: true }
+      );
+    }
 
     setupCinemaParallax();
     runScrollFx();
   }
 
-  renderAll();
-  bindEvents();
+  try {
+    renderAll();
+    bindEvents();
+  } catch (err) {
+    console.error('Journey init error:', err);
+    if (window.showJourneyToast) {
+      window.showJourneyToast('Có lỗi khi khởi tạo trang — vui lòng mở Console (F12) để kiểm tra.');
+    }
+  }
 })();

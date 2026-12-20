@@ -1,10 +1,9 @@
 // =========================================================================
 // BGM CONTROLLER + SMOOTH GAINNODE AUTO-DUCKING (js/bgm.js)
 // - Không gửi request mp3 sớm gây đỏ 404 khi chưa khai báo src
-// - Hỗ trợ fade mượt bằng GainNode (ăn cả trên iOS Safari)
-// - Chống câm tiếng khi mở qua file:// hoặc cross-origin
-// - Đếm bằng Set: không tự vọt âm lượng sớm khi có >= 2 audio/video phát nối tiếp
-// - Có bgmSession chống race condition khi bấm bật/tắt nhanh
+// - Fade mượt qua GainNode (ăn cả trên iOS Safari)
+// - Bảo vệ chống câm tiếng khi mở qua file:// hoặc cross-origin
+// - Đếm media đang phát bằng Set, có bgmSession chống bấm nhanh race condition
 // =========================================================================
 (function () {
   const cfg = window.JOURNEY_BGM_CONFIG || {};
@@ -28,11 +27,8 @@
   let volumeRampTimer = null;
   let step = 0;
   let bgmSession = 0;
-
-  // Lưu tập hợp các thẻ <audio>/<video> đang chạy trong các chặng
   const activeMedia = new Set();
 
-  // Giai điệu hộp nhạc pastel 16 nốt (C major 7 ấm áp)
   const melody = [
     523.25, 659.25, 783.99, 987.77,
     783.99, 659.25, 587.33, 783.99,
@@ -52,7 +48,6 @@
     return audioCtx;
   }
 
-  // Không nối MediaElementSource khi mở qua file:// hoặc cross-origin để tránh bị Chromium câm tiếng
   function canUseMediaElementSource(src) {
     if (!src || window.location.protocol === 'file:') return false;
     try {
@@ -71,7 +66,6 @@
     const target = getTargetVolume();
     bgmBtn.classList.toggle('is-ducked', isPlaying && activeMedia.size > 0);
 
-    // Ưu tiên ramp mượt qua Web Audio GainNode (iOS Safari cũng nhận)
     if (masterGain && audioCtx && (useSynth || mediaNodeConnected)) {
       try {
         masterGain.gain.cancelScheduledValues(audioCtx.currentTime);
@@ -82,7 +76,6 @@
       return;
     }
 
-    // Fallback ramp thủ công cho HTMLAudio khi không nối được MediaElementSource
     if (htmlAudio) {
       clearInterval(volumeRampTimer);
       const startVol = htmlAudio.volume;
@@ -111,7 +104,6 @@
     const freq = melody[step % melody.length];
     step++;
 
-    // Fundamental (sine) + harmonic (triangle) qua bộ lọc ấm tạo tiếng hộp nhạc dễ chịu
     const osc1 = audioCtx.createOscillator();
     const osc2 = audioCtx.createOscillator();
     const filter = audioCtx.createBiquadFilter();
@@ -130,13 +122,11 @@
     noteGain.gain.setValueAtTime(0.0001, now);
     noteGain.gain.exponentialRampToValueAtTime(amp, now + 0.035);
     noteGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.95);
-
     overtoneGain.gain.setValueAtTime(0.18, now);
 
     osc1.connect(filter);
     osc2.connect(overtoneGain);
     overtoneGain.connect(filter);
-
     filter.connect(noteGain);
     noteGain.connect(masterGain);
 
@@ -193,7 +183,7 @@
       htmlAudio.volume = mediaNodeConnected ? 1 : getTargetVolume();
       await htmlAudio.play();
       if (session !== bgmSession) {
-        try { htmlAudio.pause(); } catch (_) {}
+        try { htmlAudio.pause(); } catch (_err) {}
         return false;
       }
       useSynth = false;
@@ -203,7 +193,7 @@
       return true;
     } catch (_err) {
       if (htmlAudio) {
-        try { htmlAudio.pause(); } catch (_) {}
+        try { htmlAudio.pause(); } catch (_e) {}
       }
       return false;
     }
@@ -240,7 +230,7 @@
     clearInterval(synthTimer);
     clearInterval(volumeRampTimer);
     if (htmlAudio) {
-      try { htmlAudio.pause(); } catch (_) {}
+      try { htmlAudio.pause(); } catch (_err) {}
     }
     syncButtonUI();
   }
@@ -250,7 +240,6 @@
     else startBgm();
   });
 
-  // Tự tạm nghỉ vòng lặp synth khi chuyển tab để tiết kiệm CPU
   document.addEventListener('visibilitychange', () => {
     if (!isPlaying || !useSynth) return;
     if (document.hidden) {
@@ -282,7 +271,7 @@
     pauseAllNodeMedia() {
       document.querySelectorAll('#dynamicNodesMount audio, #dynamicNodesMount video').forEach((m) => {
         if (!m.paused) {
-          try { m.pause(); } catch (_) {}
+          try { m.pause(); } catch (_err) {}
         }
         activeMedia.delete(m);
       });

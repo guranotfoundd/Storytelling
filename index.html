@@ -6,8 +6,6 @@
   <meta name="theme-color" content="#fff6fa" />
   <title>Hành Trình Kỷ Niệm</title>
 
-  <!-- Font tiếng Việt tròn trịa, đồng đều dấu kép (thay thế Fredoka dễ lệch dấu ở một số ký tự).
-       Nếu chạy offline trên Armbian, bác có thể tải 2 font này về self-host. -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link
@@ -17,7 +15,6 @@
   <link rel="stylesheet" href="./css/style.css" />
 </head>
 <body>
-  <!-- Sticky Top Horizontal Timeline (Only 9 Milestones; Hidden on Intro & Finale) -->
   <header id="topTimelineBar" class="top-timeline-bar is-hidden" aria-label="Thanh tiến trình hành trình">
     <div class="timeline-inner">
       <div id="timelineTrackWrap" class="timeline-track-wrap">
@@ -29,7 +26,6 @@
     </div>
   </header>
 
-  <!-- Floating BGM Button -->
   <button
     id="bgmToggleBtn"
     class="bgm-floating-btn"
@@ -42,12 +38,9 @@
     <span id="bgmLabel" class="bgm-label">BGM: Tắt</span>
   </button>
 
-  <!-- Non-intrusive Toast Notification -->
   <div id="toastNotice" class="toast-notice" role="status" aria-live="polite"></div>
 
-  <!-- Full-Screen Scroll-Snap Container -->
   <main id="journeyContainer" class="journey-container">
-    <!-- INTRO SCREEN (Full-Bleed Background + Conditional L/R Pan + Bottom Title/Button) -->
     <section id="node-intro" class="journey-screen screen-intro is-active" data-screen-type="intro">
       <div
         id="welcomeBgViewport"
@@ -58,19 +51,15 @@
       >
         <div id="welcomeBgTrack" class="welcome-bg-track"></div>
       </div>
-
       <div class="welcome-bottom-scrim" aria-hidden="true"></div>
-
       <button id="welcomePanPrev" class="welcome-pan-btn welcome-pan-prev is-hidden" type="button" aria-label="Xem phần bên trái">‹</button>
       <button id="welcomePanNext" class="welcome-pan-btn welcome-pan-next is-hidden" type="button" aria-label="Xem phần bên phải">›</button>
-
       <div class="intro-bottom-dock">
         <div id="welcomeControls" class="welcome-controls is-hidden">
           <div id="welcomePanProgress" class="welcome-pan-progress is-hidden" aria-hidden="true">
             <div id="welcomePanProgressThumb" class="welcome-pan-progress-thumb"></div>
           </div>
         </div>
-
         <div class="intro-content">
           <span id="welcomeTag" class="pill-tag">✨ SPECIAL JOURNEY TIMELINE</span>
           <h1 id="welcomeTitle" class="hero-display-title">Hành Trình Của Chúng Ta</h1>
@@ -86,10 +75,8 @@
       </div>
     </section>
 
-    <!-- DYNAMIC 9 MILESTONES MOUNT HERE -->
     <div id="dynamicNodesMount"></div>
 
-    <!-- FINALE SCREEN (Excluded from Top Timeline) -->
     <section id="node-finale" class="journey-screen screen-finale" data-screen-type="finale">
       <div class="ambient-orb orb-1" aria-hidden="true"></div>
       <div class="ambient-orb orb-2" aria-hidden="true"></div>
@@ -97,7 +84,7 @@
         <span class="pill-tag">💖 TO BE CONTINUED</span>
         <h2 class="hero-display-title">Cảm Ơn Vì Đã Đồng Hành</h2>
         <p class="hero-subtext">
-          Chặng 09 khép lại nhưng câu chuyện vẫn còn tiếp tục viết tiếp ở phía trước.
+          XD.
         </p>
         <div class="intro-actions">
           <button id="replayJourneyBtn" class="btn-primary-pink" type="button">
@@ -108,7 +95,6 @@
     </section>
   </main>
 
-  <!-- Lightbox Modal with Keyboard & Prev/Next Gallery Navigation -->
   <div
     id="lightboxModal"
     class="lightbox-modal"
@@ -129,7 +115,6 @@
     </div>
   </div>
 
-  <!-- Scripts nạp đúng thứ tự phụ thuộc: data -> bgm -> app -->
   <script src="./js/data.js"></script>
   <script src="./js/bgm.js"></script>
   <script src="./js/app.js"></script>
