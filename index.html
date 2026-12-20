@@ -2,18 +2,25 @@
 <html lang="vi">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#fff6fa" />
   <title>Hành Trình Kỷ Niệm</title>
+
+  <!-- Font tiếng Việt tròn trịa, đồng đều dấu kép (thay thế Fredoka dễ lệch dấu ở một số ký tự).
+       Nếu chạy offline trên Armbian, bác có thể tải 2 font này về self-host. -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:ital,wght@0,500;0,700;0,800;1,600&display=swap" rel="stylesheet" />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Be+Vietnam+Pro:ital,wght@0,400;0,500;0,600;0,700;1,500;1,600&display=swap"
+    rel="stylesheet"
+  />
   <link rel="stylesheet" href="./css/style.css" />
 </head>
 <body>
   <!-- Sticky Top Horizontal Timeline (Only 9 Milestones; Hidden on Intro & Finale) -->
   <header id="topTimelineBar" class="top-timeline-bar is-hidden" aria-label="Thanh tiến trình hành trình">
     <div class="timeline-inner">
-      <div class="timeline-track-wrap">
+      <div id="timelineTrackWrap" class="timeline-track-wrap">
         <div class="timeline-track-bg"></div>
         <div id="timelineTrackFill" class="timeline-track-fill"></div>
         <nav id="horizontalNodes" class="horizontal-nodes" aria-label="Các chặng hành trình"></nav>
@@ -23,28 +30,60 @@
   </header>
 
   <!-- Floating BGM Button -->
-  <button id="bgmToggleBtn" class="bgm-floating-btn" type="button" aria-label="Bật hoặc tắt nhạc nền" title="Nhạc nền xuyên suốt hành trình">
-    <span id="bgmIcon" class="bgm-icon">♪</span>
+  <button
+    id="bgmToggleBtn"
+    class="bgm-floating-btn"
+    type="button"
+    aria-pressed="false"
+    aria-label="Bật hoặc tắt nhạc nền"
+    title="Nhạc nền xuyên suốt hành trình"
+  >
+    <span id="bgmIcon" class="bgm-icon" aria-hidden="true">♪</span>
     <span id="bgmLabel" class="bgm-label">BGM: Tắt</span>
   </button>
 
+  <!-- Non-intrusive Toast Notification -->
+  <div id="toastNotice" class="toast-notice" role="status" aria-live="polite"></div>
+
   <!-- Full-Screen Scroll-Snap Container -->
   <main id="journeyContainer" class="journey-container">
-    <!-- INTRO SCREEN (Excluded from Top Timeline) -->
-    <section id="node-intro" class="journey-screen screen-intro" data-screen-type="intro">
-      <div class="intro-content">
-        <span class="pill-tag">✨ SPECIAL JOURNEY TIMELINE</span>
-        <h1 class="hero-display-title">Hành Trình Của Chúng Ta</h1>
-        <p class="hero-subtext">
-          Chín chặng đường, chín mảnh ghép ký ức pastel. Cuộn xuống để mở từng trang hành trình nhé!
-        </p>
-        <div class="intro-actions">
-          <button id="startJourneyBtn" class="btn-primary-pink" type="button">
-            Bắt đầu hành trình ↓
-          </button>
+    <!-- INTRO SCREEN (Full-Bleed Background + Conditional L/R Pan + Bottom Title/Button) -->
+    <section id="node-intro" class="journey-screen screen-intro is-active" data-screen-type="intro">
+      <div
+        id="welcomeBgViewport"
+        class="welcome-bg-viewport"
+        role="button"
+        tabindex="0"
+        aria-label="Ảnh nền mở đầu — nhấn để xem chi tiết toàn bộ"
+      >
+        <div id="welcomeBgTrack" class="welcome-bg-track"></div>
+      </div>
+
+      <div class="welcome-bottom-scrim" aria-hidden="true"></div>
+
+      <button id="welcomePanPrev" class="welcome-pan-btn welcome-pan-prev is-hidden" type="button" aria-label="Xem phần bên trái">‹</button>
+      <button id="welcomePanNext" class="welcome-pan-btn welcome-pan-next is-hidden" type="button" aria-label="Xem phần bên phải">›</button>
+
+      <div class="intro-bottom-dock">
+        <div id="welcomeControls" class="welcome-controls is-hidden">
+          <div id="welcomePanProgress" class="welcome-pan-progress is-hidden" aria-hidden="true">
+            <div id="welcomePanProgressThumb" class="welcome-pan-progress-thumb"></div>
+          </div>
+        </div>
+
+        <div class="intro-content">
+          <span id="welcomeTag" class="pill-tag">✨ SPECIAL JOURNEY TIMELINE</span>
+          <h1 id="welcomeTitle" class="hero-display-title">Hành Trình Của Chúng Ta</h1>
+          <p id="welcomeSubtitle" class="hero-subtext">
+            Chín chặng đường, chín mảnh ghép ký ức pastel. Cuộn xuống để mở từng trang hành trình nhé!
+          </p>
+          <div class="intro-actions">
+            <button id="startJourneyBtn" class="btn-primary-pink" type="button">
+              Bắt đầu hành trình ↓
+            </button>
+          </div>
         </div>
       </div>
-      <div class="scroll-cue" aria-hidden="true">Cuộn xuống ↓</div>
     </section>
 
     <!-- DYNAMIC 9 MILESTONES MOUNT HERE -->
@@ -52,6 +91,8 @@
 
     <!-- FINALE SCREEN (Excluded from Top Timeline) -->
     <section id="node-finale" class="journey-screen screen-finale" data-screen-type="finale">
+      <div class="ambient-orb orb-1" aria-hidden="true"></div>
+      <div class="ambient-orb orb-2" aria-hidden="true"></div>
       <div class="finale-content">
         <span class="pill-tag">💖 TO BE CONTINUED</span>
         <h2 class="hero-display-title">Cảm Ơn Vì Đã Đồng Hành</h2>
@@ -67,13 +108,28 @@
     </section>
   </main>
 
-  <!-- Lightbox Modal for Clicking Collage Photos -->
-  <div id="lightboxModal" class="lightbox-modal" aria-hidden="true">
+  <!-- Lightbox Modal with Keyboard & Prev/Next Gallery Navigation -->
+  <div
+    id="lightboxModal"
+    class="lightbox-modal"
+    role="dialog"
+    aria-modal="true"
+    aria-hidden="true"
+    aria-labelledby="lightboxCaption"
+  >
     <button id="lightboxClose" class="lightbox-close" type="button" aria-label="Đóng ảnh">✕</button>
-    <img id="lightboxImg" src="" alt="Xem phóng to" />
-    <p id="lightboxCaption" class="lightbox-caption"></p>
+    <button id="lightboxPrev" class="lightbox-nav-btn lightbox-prev is-hidden" type="button" aria-label="Ảnh trước">‹</button>
+    <div class="lightbox-stage">
+      <img id="lightboxImg" src="" alt="Xem phóng to" />
+    </div>
+    <button id="lightboxNext" class="lightbox-nav-btn lightbox-next is-hidden" type="button" aria-label="Ảnh tiếp theo">›</button>
+    <div class="lightbox-meta">
+      <p id="lightboxCaption" class="lightbox-caption"></p>
+      <span id="lightboxCounter" class="lightbox-counter is-hidden"></span>
+    </div>
   </div>
 
+  <!-- Scripts nạp đúng thứ tự phụ thuộc: data -> bgm -> app -->
   <script src="./js/data.js"></script>
   <script src="./js/bgm.js"></script>
   <script src="./js/app.js"></script>
