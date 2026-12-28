@@ -30,6 +30,15 @@
   const container = document.getElementById('journeyContainer');
   const dynamicMount = document.getElementById('dynamicNodesMount');
   const finaleSection = document.getElementById('node-finale');
+  const finaleBgImg = document.getElementById('finaleBgImg');
+  const finaleIntroStage = document.getElementById('finaleIntroStage');
+  const finaleCreditsStage = document.getElementById('finaleCreditsStage');
+  const finaleCreditsViewport = document.getElementById('finaleCreditsViewport');
+  const finaleCreditsRoll = document.getElementById('finaleCreditsRoll');
+  const finaleCreditsHint = document.getElementById('finaleCreditsHint');
+  const finaleEndStage = document.getElementById('finaleEndStage');
+  const finaleButtonsRow = document.getElementById('finaleButtonsRow');
+  const finaleSkipBtn = document.getElementById('finaleSkipBtn');
   const topBar = document.getElementById('topTimelineBar');
   const trackFillEl = document.getElementById('timelineTrackFill');
   const horizontalNodesEl = document.getElementById('horizontalNodes');
@@ -64,6 +73,7 @@
   let isJumping = false;
   let jumpTargetEl = null;
   const welcomeCfg = window.JOURNEY_WELCOME_CONFIG || {};
+  const finaleCfg = window.JOURNEY_FINALE_CONFIG || {};
   const lockWelcomeEnabled = welcomeCfg.lockWelcomeScroll !== false;
   const lockWelcomeOneWay = welcomeCfg.lockWelcomeOneWay !== false;
   let isWelcomeLocked = lockWelcomeEnabled;
@@ -77,6 +87,15 @@
   let lightboxClearToken = 0;
   let welcomePanApi = null;
   let resizeObserver = null;
+  let finaleState = 'idle'; // 'idle' | 'intro' | 'credits' | 'end'
+  let finaleIntroTimer = null;
+  let finaleCreditDelayTimer = null;
+  let finaleCreditFallbackTimer = null;
+  let finaleCreditAnim = null;
+  let finaleHasBg = false;
+  let creditsRawText = '';
+  let creditsLoadPromise = null;
+  let creditsResolvedAlign = 'center';
   const ratios = new Map();
   const lastVarValues = new WeakMap();
 
@@ -93,9 +112,10 @@
     return Math.max(min, Math.min(max, v));
   }
 
-  // Ngăn trình duyệt tự khôi phục vị trí cuộn cũ khi F5 làm trượt qua màn Welcome
-  if ('scrollRestoration' in history) {
-    try { history.scrollRestoration = 'manual'; } catch (_err) {}
+  function isSafeHref(raw) {
+    const val = String(raw || '').trim();
+    if (!val) return false;
+    return /^(https?:\/\/|mailto:|#|\.?\/)/i.test(val);
   }
 
   // Khóa / mở khóa cuộn màn Welcome (kèm inert để phím Tab không trượt xuống chặng dưới)
@@ -173,6 +193,7 @@
       if (!wasBlocked) {
         if (window.JourneyBGM) window.JourneyBGM.pauseAllNodeMedia();
         if (isNetflixIntroPlaying && activeNetflixCleanup) activeNetflixCleanup();
+        if (finaleState === 'intro' || finaleState === 'credits') resetFinaleSequence();
         cancelGlide(true);
       }
     } else if (wasBlocked) {
@@ -180,6 +201,9 @@
       if (welcomePanApi) welcomePanApi.recalc();
       measureNodeCenters();
       runScrollFx();
+      if (finaleSection && finaleSection.classList.contains('is-active') && finaleState === 'idle') {
+        startFinaleSequence();
+      }
     }
   }
 
@@ -201,6 +225,7 @@
     const introEl = document.getElementById('node-intro');
     if (!introEl) return;
     cancelGlide(true);
+    resetFinaleSequence();
     isWelcomeDismissed = false;
     introEl.classList.remove('is-welcome-dismissed', 'is-intro-launching');
     introEl.classList.add('is-active', 'is-welcome-restoring');
@@ -258,7 +283,13 @@
     setOrHide('finaleTag', FC.tag);
     setOrHide('finaleTitle', FC.title);
     setOrHide('finaleSubtitle', FC.subtitle);
-    setOrHide('replayJourneyBtn', FC.replayButton);
+    setOrHide('finaleEndTag', FC.endTag);
+    setOrHide('finaleEndTitle', FC.endTitle);
+    setOrHide('finaleEndSubtitle', FC.endSubtitle);
+    if (finaleCreditsHint && FC.creditsHoldHint) {
+      finaleCreditsHint.textContent = String(FC.creditsHoldHint);
+    }
+    renderFinaleButtons();
 
     const vp = document.getElementById('welcomeBgViewport');
     const prevBtn = document.getElementById('welcomePanPrev');
@@ -1281,6 +1312,339 @@
   }
 
   /* =========================================================================
+     3B. MÀN HÌNH KẾT (FINALE): CẢM ƠN 3–4s → CREDIT (credits.txt) → 2 NÚT & ẢNH NỀN
+     ========================================================================= */
+  function renderFinaleButtons() {
+    if (!finaleButtonsRow) return;
+    const rawList = Array.isArray(FC.buttons) && FC.buttons.length
+      ? FC.buttons.slice(0, 2)
+      : [
+          { label: FC.replayButton || 'Quay lại từ đầu ↑', action: 'replay', href: '', style: 'primary' },
+          { label: 'Xem lại credit ↺', action: 'replayCredits', href: '', style: 'secondary' }
+        ];
+
+    finaleButtonsRow.innerHTML = rawList
+      .map((btn, idx) => {
+        const label = String((btn && btn.label) || (idx === 0 ? 'Quay lại từ đầu ↑' : 'Xem lại credit ↺'));
+        const isPrimary = (btn && btn.style) ? btn.style === 'primary' : idx === 0;
+        const cls = `${isPrimary ? 'btn-primary-pink' : 'btn-secondary-pastel'} finale-action-btn`;
+        const href = btn && btn.href ? String(btn.href).trim() : '';
+        const action = (btn && btn.action) || (idx === 0 ? 'replay' : 'replayCredits');
+
+        if (href && isSafeHref(href)) {
+          const isExternal = /^https?:\/\//i.test(href);
+          const extra = isExternal ? ' target="_blank" rel="noopener noreferrer"' : '';
+          return `<a class="${cls}" href="${escapeHtml(href)}"${extra}>${escapeHtml(label)}</a>`;
+        }
+
+        const idAttr = action === 'replay' && idx === 0 ? ' id="replayJourneyBtn"' : '';
+        return `<button${idAttr} class="${cls}" type="button" data-finale-action="${escapeHtml(action)}">${escapeHtml(label)}</button>`;
+      })
+      .join('');
+  }
+
+  function preloadFinaleBackground() {
+    if (!finaleSection || !finaleBgImg) return;
+    const src = String(finaleCfg.backgroundImage || '').trim();
+    finaleHasBg = false;
+    finaleSection.classList.remove('has-finale-bg');
+
+    if (!src) {
+      finaleBgImg.removeAttribute('src');
+      return;
+    }
+
+    const scrimOp = Number.isFinite(Number(finaleCfg.backgroundOverlayOpacity))
+      ? clamp(Number(finaleCfg.backgroundOverlayOpacity), 0, 0.9)
+      : 0.46;
+    const blurVal = String(finaleCfg.backgroundBlur || '0px').trim() || '0px';
+    finaleSection.style.setProperty('--finale-scrim-op', String(scrimOp));
+    finaleSection.style.setProperty('--finale-bg-blur', blurVal);
+
+    const probe = new Image();
+    probe.onload = () => {
+      if (probe.naturalWidth > 0) {
+        finaleBgImg.src = src;
+        finaleHasBg = true;
+        finaleSection.classList.add('has-finale-bg');
+      }
+    };
+    probe.onerror = () => {
+      finaleHasBg = false;
+      finaleSection.classList.remove('has-finale-bg');
+      finaleBgImg.removeAttribute('src');
+    };
+    probe.src = src;
+  }
+
+  function loadCreditsText() {
+    if (creditsLoadPromise) return creditsLoadPromise;
+    const embeddedEl = document.getElementById('story-credits-txt');
+    const embeddedRaw = embeddedEl ? embeddedEl.textContent : '';
+    const filePath = String(finaleCfg.creditsFile || './credits.txt').trim();
+
+    creditsLoadPromise = (async () => {
+      if (filePath && window.location.protocol !== 'file:') {
+        try {
+          const res = await fetch(filePath, { cache: 'no-store' });
+          if (res.ok) {
+            const txt = await res.text();
+            const probe = txt.trimStart().toLowerCase();
+            // Chặn trường hợp server trả trang HTML 404/SPA thay vì file .txt
+            if (txt.trim() && !probe.startsWith('<!doctype') && !probe.startsWith('<html')) {
+              creditsRawText = txt;
+              return creditsRawText;
+            }
+          }
+        } catch (_err) {
+          // Chuyển mượt sang nội dung dự phòng khi chạy Preview không có file riêng
+        }
+      }
+      creditsRawText = embeddedRaw;
+      return creditsRawText;
+    })();
+
+    return creditsLoadPromise;
+  }
+
+  function parseCreditsText(raw) {
+    const defaultAlign = ['left', 'center', 'right'].includes(String(finaleCfg.creditsAlign || '').toLowerCase())
+      ? String(finaleCfg.creditsAlign).toLowerCase()
+      : 'center';
+
+    let align = defaultAlign;
+    const cleaned = String(raw || '').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+    const rawLines = cleaned.split('\n');
+    const blocks = [];
+
+    for (let i = 0; i < rawLines.length; i++) {
+      const trimmed = rawLines[i].trim();
+      if (trimmed.startsWith('#')) continue;
+
+      const alignMatch = trimmed.match(/^\[ALIGN:\s*(left|center|right)\s*\]$/i);
+      if (alignMatch) {
+        align = alignMatch[1].toLowerCase();
+        continue;
+      }
+
+      if (!trimmed) {
+        if (blocks.length > 0 && blocks[blocks.length - 1].type !== 'gap') {
+          blocks.push({ type: 'gap' });
+        }
+        continue;
+      }
+
+      if (/^-{3,}$/.test(trimmed)) {
+        blocks.push({ type: 'divider' });
+        continue;
+      }
+
+      const eqMatch = trimmed.match(/^={2,}\s*(.+?)\s*={2,}$/);
+      if (eqMatch) {
+        blocks.push({ type: 'heading', text: eqMatch[1] });
+        continue;
+      }
+
+      const titleMatch = trimmed.match(/^\[TITLE\]\s*(.+)$/i);
+      if (titleMatch) {
+        blocks.push({ type: 'heading', text: titleMatch[1] });
+        continue;
+      }
+
+      const secMatch = trimmed.match(/^\[SECTION\]\s*(.+)$/i);
+      if (secMatch) {
+        blocks.push({ type: 'section', text: secMatch[1] });
+        continue;
+      }
+
+      const quoteMatch = trimmed.match(/^(?:\[QUOTE\]|>)\s*(.+)$/i);
+      if (quoteMatch) {
+        blocks.push({ type: 'quote', text: quoteMatch[1] });
+        continue;
+      }
+
+      const pipeIdx = trimmed.indexOf('|');
+      if (pipeIdx > 0 && pipeIdx < trimmed.length - 1) {
+        blocks.push({
+          type: 'pair',
+          role: trimmed.slice(0, pipeIdx).trim(),
+          name: trimmed.slice(pipeIdx + 1).trim()
+        });
+        continue;
+      }
+
+      blocks.push({ type: 'line', text: trimmed });
+    }
+
+    while (blocks.length > 0 && blocks[blocks.length - 1].type === 'gap') {
+      blocks.pop();
+    }
+    return { align, blocks };
+  }
+
+  function renderCreditsRoll(parsed) {
+    if (!finaleCreditsRoll) return 0;
+    creditsResolvedAlign = parsed.align || 'center';
+    finaleCreditsRoll.className = `finale-credits-roll credit-align-${creditsResolvedAlign}`;
+
+    finaleCreditsRoll.innerHTML = parsed.blocks
+      .map((b) => {
+        if (b.type === 'gap') return '<div class="credit-gap" aria-hidden="true"></div>';
+        if (b.type === 'divider') return '<div class="credit-divider" aria-hidden="true"></div>';
+        if (b.type === 'heading') return `<h3 class="credit-heading">${escapeHtml(b.text)}</h3>`;
+        if (b.type === 'section') return `<div class="credit-section">${escapeHtml(b.text)}</div>`;
+        if (b.type === 'quote') return `<p class="credit-quote">${escapeHtml(b.text)}</p>`;
+        if (b.type === 'pair') {
+          return `<div class="credit-pair"><span class="credit-role">${escapeHtml(b.role)}</span><span class="credit-name">${escapeHtml(b.name)}</span></div>`;
+        }
+        return `<p class="credit-line">${escapeHtml(b.text)}</p>`;
+      })
+      .join('');
+
+    return parsed.blocks.length;
+  }
+
+  function clearFinaleTimersAndAnim() {
+    clearTimeout(finaleIntroTimer);
+    clearTimeout(finaleCreditDelayTimer);
+    clearTimeout(finaleCreditFallbackTimer);
+    finaleIntroTimer = null;
+    finaleCreditDelayTimer = null;
+    finaleCreditFallbackTimer = null;
+    if (finaleCreditAnim) {
+      try { finaleCreditAnim.cancel(); } catch (_err) {}
+      finaleCreditAnim = null;
+    }
+    if (finaleCreditsRoll) {
+      finaleCreditsRoll.style.transform = '';
+    }
+  }
+
+  function syncFinaleAria() {
+    if (finaleIntroStage) finaleIntroStage.setAttribute('aria-hidden', String(finaleState !== 'intro'));
+    if (finaleCreditsStage) finaleCreditsStage.setAttribute('aria-hidden', String(finaleState !== 'credits'));
+    if (finaleEndStage) finaleEndStage.setAttribute('aria-hidden', String(finaleState !== 'end'));
+    if (finaleSkipBtn) {
+      if (finaleState === 'intro') {
+        finaleSkipBtn.textContent = String(FC.skipToCreditsButton || 'Xem credit ›');
+      } else if (finaleState === 'credits') {
+        finaleSkipBtn.textContent = String(FC.skipCreditsButton || 'Bỏ qua credit ›');
+      }
+    }
+  }
+
+  function resetFinaleSequence() {
+    clearFinaleTimersAndAnim();
+    finaleState = 'idle';
+    if (finaleSection) {
+      finaleSection.classList.remove('is-phase-intro', 'is-phase-credits', 'is-phase-end');
+    }
+    syncFinaleAria();
+  }
+
+  function enterFinaleEndPhase() {
+    if (!finaleSection) return;
+    clearFinaleTimersAndAnim();
+    finaleState = 'end';
+    finaleSection.classList.remove('is-phase-intro', 'is-phase-credits');
+    finaleSection.classList.add('is-phase-end');
+    syncFinaleAria();
+  }
+
+  async function startFinaleCreditsPhase() {
+    if (!finaleSection || !finaleCreditsViewport || !finaleCreditsRoll) {
+      enterFinaleEndPhase();
+      return;
+    }
+    clearFinaleTimersAndAnim();
+    finaleState = 'credits';
+    finaleSection.classList.remove('is-phase-intro', 'is-phase-end');
+    finaleSection.classList.add('is-phase-credits');
+    syncFinaleAria();
+
+    await loadCreditsText();
+    if (finaleState !== 'credits') return;
+
+    const parsed = parseCreditsText(creditsRawText);
+    const count = renderCreditsRoll(parsed);
+    if (!count) {
+      enterFinaleEndPhase();
+      return;
+    }
+
+    // Đặt credit xuất phát ngay dưới mép đáy để không bị chớp hiện giữa màn hình
+    const vpH = Math.max(240, finaleCreditsViewport.clientHeight || window.innerHeight);
+    finaleCreditsRoll.style.transform = `translate3d(0, ${vpH}px, 0)`;
+
+    finaleCreditDelayTimer = setTimeout(() => {
+      if (finaleState !== 'credits') return;
+      const contentH = Math.max(160, finaleCreditsRoll.scrollHeight || 420);
+      const startY = Math.max(240, finaleCreditsViewport.clientHeight || window.innerHeight);
+      const endY = -contentH;
+      const totalDist = startY - endY;
+      const speed = Number(finaleCfg.creditsSpeedPxPerSec) > 10 ? Number(finaleCfg.creditsSpeedPxPerSec) : 64;
+      const minMs = Number(finaleCfg.creditsMinDurationMs) >= 3000 ? Number(finaleCfg.creditsMinDurationMs) : 11000;
+      const maxMs = Number(finaleCfg.creditsMaxDurationMs) >= minMs ? Number(finaleCfg.creditsMaxDurationMs) : 65000;
+      const durationMs = clamp(Math.round((totalDist / speed) * 1000), minMs, maxMs);
+
+      if (typeof finaleCreditsRoll.animate === 'function') {
+        finaleCreditAnim = finaleCreditsRoll.animate(
+          [
+            { transform: `translate3d(0, ${startY}px, 0)` },
+            { transform: `translate3d(0, ${endY}px, 0)` }
+          ],
+          { duration: durationMs, easing: 'linear', fill: 'forwards' }
+        );
+        finaleCreditAnim.onfinish = () => {
+          if (finaleState === 'credits') enterFinaleEndPhase();
+        };
+      } else {
+        // Fallback nếu trình duyệt quá cũ không hỗ trợ Web Animations API
+        finaleCreditsRoll.style.transition = `transform ${durationMs}ms linear`;
+        void finaleCreditsRoll.offsetHeight;
+        finaleCreditsRoll.style.transform = `translate3d(0, ${endY}px, 0)`;
+        finaleCreditFallbackTimer = setTimeout(() => {
+          finaleCreditsRoll.style.transition = '';
+          if (finaleState === 'credits') enterFinaleEndPhase();
+        }, durationMs + 120);
+      }
+    }, 180);
+  }
+
+  function startFinaleSequence() {
+    if (!finaleSection || finaleState !== 'idle' || isScreenBlocked) return;
+    clearFinaleTimersAndAnim();
+    const introMs = Number.isFinite(Number(finaleCfg.introDurationMs))
+      ? clamp(Number(finaleCfg.introDurationMs), 1000, 12000)
+      : 3600;
+
+    finaleSection.style.setProperty('--finale-intro-ms', `${introMs}ms`);
+    finaleState = 'intro';
+    finaleSection.classList.remove('is-phase-credits', 'is-phase-end');
+    finaleSection.classList.add('is-phase-intro');
+    syncFinaleAria();
+
+    // Tải trước file credits.txt trong lúc chữ Cảm ơn đang hiện 3–4s
+    loadCreditsText();
+
+    finaleIntroTimer = setTimeout(() => {
+      if (finaleState === 'intro') startFinaleCreditsPhase();
+    }, introMs);
+  }
+
+  function advanceFinalePhase() {
+    if (finaleState === 'intro') startFinaleCreditsPhase();
+    else if (finaleState === 'credits') enterFinaleEndPhase();
+  }
+
+  function setCreditsSpeedMultiplier(rate) {
+    if (!finaleCreditAnim) return;
+    try {
+      finaleCreditAnim.playbackRate = rate;
+    } catch (_err) {}
+  }
+
+  /* =========================================================================
      4. RENDER 9 CHƯƠNG & TIMELINE
      ========================================================================= */
   function renderOptionalAudio(m, isHero) {
@@ -1618,6 +1982,9 @@
       updateTimelineUI(Number(el.dataset.stageIdx), el.dataset.heroMode === 'true');
     } else {
       updateTimelineUI(null, false);
+      if (el === finaleSection && !isScreenBlocked) {
+        startFinaleSequence();
+      }
     }
   }
 
@@ -1760,30 +2127,51 @@
   }
 
   function bindEvents() {
-    horizontalNodesEl.addEventListener('click', (e) => {
-      const btn = e.target.closest('.h-node-btn');
-      if (!btn) return;
-      const target = document.getElementById(btn.dataset.targetId);
-      if (target) scrollToScreen(target, Number(btn.dataset.stageIdx));
-    });
+    // Chuyển nhanh đến chặng tương ứng khi bấm nút tròn trên thanh timeline
+    if (horizontalNodesEl) {
+      horizontalNodesEl.addEventListener('click', (e) => {
+        const btn = e.target.closest('.h-node-btn');
+        if (!btn) return;
+        const target = document.getElementById(btn.dataset.targetId);
+        if (target) scrollToScreen(target, Number(btn.dataset.stageIdx));
+      });
+    }
 
+    // Chạy hiệu ứng mở màn đồng bộ 5 mảnh -> Chặng 01 khi bấm "Bắt đầu hành trình"
     const startBtn = document.getElementById('startJourneyBtn');
     if (startBtn) {
       startBtn.addEventListener('click', () => {
+        if (isScreenBlocked || isNetflixIntroPlaying) return;
         const first = milestones[0] && document.getElementById(`node-${milestones[0].id}`);
         if (first) playNetflixIntro(first);
       });
     }
 
-    const replayBtn = document.getElementById('replayJourneyBtn');
-    if (replayBtn) {
-      replayBtn.addEventListener('click', () => {
-        if (lockWelcomeOneWay) {
-          restoreWelcomeFromReplay();
-        } else {
-          scrollToScreen(screens[0], null, { relockWelcome: true });
+    if (finaleButtonsRow) {
+      finaleButtonsRow.addEventListener('click', (e) => {
+        const btn = e.target.closest('button[data-finale-action]');
+        if (!btn) return;
+        const action = btn.dataset.finaleAction;
+        if (action === 'replay') {
+          if (lockWelcomeOneWay) restoreWelcomeFromReplay();
+          else scrollToScreen(screens[0], null, { relockWelcome: true });
+        } else if (action === 'replayCredits') {
+          startFinaleCreditsPhase();
         }
       });
+    }
+
+    if (finaleSkipBtn) {
+      finaleSkipBtn.addEventListener('click', () => advanceFinalePhase());
+    }
+
+    if (finaleCreditsViewport) {
+      const speedUp = () => setCreditsSpeedMultiplier(3);
+      const speedNormal = () => setCreditsSpeedMultiplier(1);
+      finaleCreditsViewport.addEventListener('pointerdown', speedUp);
+      window.addEventListener('pointerup', speedNormal);
+      window.addEventListener('pointercancel', speedNormal);
+      finaleCreditsViewport.addEventListener('pointerleave', speedNormal);
     }
 
     const observer = new IntersectionObserver(
@@ -1802,6 +2190,9 @@
             if (!isJumping || entry.target === jumpTargetEl) entry.target.classList.add('is-active');
           } else if (!entry.isIntersecting && entry.target.id !== 'node-intro') {
             entry.target.classList.remove('is-active');
+            if (entry.target === finaleSection) {
+              resetFinaleSequence();
+            }
           }
         });
         if (isJumping || isNetflixIntroPlaying || isWelcomeLocked) return;
@@ -1876,6 +2267,14 @@
       if (isNetflixIntroPlaying) {
         if (e.key === 'Escape' && activeNetflixCleanup) activeNetflixCleanup();
         return;
+      }
+
+      if (e.key === 'Escape' && finaleSection && finaleSection.classList.contains('is-active') && !lightboxModal.classList.contains('is-open')) {
+        if (finaleState === 'intro' || finaleState === 'credits') {
+          e.preventDefault();
+          advanceFinalePhase();
+          return;
+        }
       }
 
       if (lightboxModal.classList.contains('is-open')) {
@@ -2003,6 +2402,8 @@
   }
 
   renderAll();
+  preloadFinaleBackground();
+  loadCreditsText();
   setWelcomeLocked(lockWelcomeEnabled);
   bindEvents();
   syncViewportBlocker();

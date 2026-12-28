@@ -5,6 +5,7 @@
 Storytelling/
 ├── index.html          # Khung trang web chính
 ├── content.js          # ★ SỬA TOÀN BỘ CHỮ CỦA WEB Ở ĐÂY (không cần biết code)
+├── credits.txt         # ★ SỬA NỘI DUNG CREDIT MÀN HÌNH KẾT Ở ĐÂY (mặc định căn giữa)
 ├── README.md           # Hướng dẫn sử dụng
 ├── css/
 │   └── style.css       # Giao diện & animation
@@ -22,7 +23,8 @@ Storytelling/
 │   ├── chuong-06/      # Ảnh kỷ niệm Chương 06
 │   ├── chuong-07/      # Ảnh kỷ niệm Chương 07
 │   ├── chuong-08/      # Ảnh toàn cảnh Chương 08
-│   └── chuong-09/      # Ảnh kỷ niệm Chương 09
+│   ├── chuong-09/      # Ảnh kỷ niệm Chương 09
+│   └── finale/         # Ảnh nền màn hình kết (tùy chọn, sau khi chạy hết credit)
 ├── sounds/             # File nhạc nền bgm.mp3 & voice hậu trường
 └── videos/             # Video kỷ niệm (nếu có)
 ```
@@ -52,3 +54,15 @@ Tìm `JOURNEY_WELCOME_CONFIG`:
 ## 5. Chặn màn hình dọc & cửa sổ quá nhỏ
 - Mặc định bật sẵn tại `JOURNEY_DISPLAY_CONFIG` trong `js/data.js` (`blockPortrait: true`, `blockSmallScreen: true`, `minWidth: 960`, `minHeight: 540`).
 - Chữ thông báo chỉnh tại mục `screenBlocker` trong `content.js`.
+
+## 6. Màn hình kết 3 giai đoạn (Cảm ơn 3–4s → Credit .txt → 2 Nút & Ảnh nền)
+- **Giai đoạn 1:** Chữ `Cảm Ơn Vì Đã Đồng Hành` hiện `3.6s` (chỉnh `introDurationMs` trong `JOURNEY_FINALE_CONFIG` tại `js/data.js`).
+- **Giai đoạn 2:** Chạy credit đọc từ file **`credits.txt`** đặt cạnh `index.html`. Mặc định căn **giữa** (`[ALIGN: center]`). Cú pháp tùy chọn:
+  - `# ghi chú` (ẩn khi chạy web)
+  - `=== Tiêu đề lớn ===` hoặc `[TITLE] ...`
+  - `[SECTION] Tên mục`
+  - `Vai trò | Tên`
+  - `> Câu trích dẫn in nghiêng`
+  - `---` (đường gạch ngang trang trí)
+  - Giữ chuột / chạm màn hình để tua nhanh credit gấp 3 lần; bấm góc trên phải để xem tiếp/bỏ qua.
+- **Giai đoạn 3:** Hiện 2 nút tùy chỉnh tại `finale.buttons` trong `content.js` (`action`: `'replay'`, `'replayCredits'`, hoặc điền `href` để mở link ngoài) cùng ảnh nền tùy chọn tại `backgroundImage` trong `JOURNEY_FINALE_CONFIG` (ví dụ `'./images/finale/bg.webp'`; nếu để trống hoặc chưa có ảnh, web tự dùng nền hồng pastel).

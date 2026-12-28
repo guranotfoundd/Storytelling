@@ -294,7 +294,26 @@
     m6: './images/chuong-06/',
     m7: './images/chuong-07/',
     m8: './images/chuong-08/',
-    m9: './images/chuong-09/'
+    m9: './images/chuong-09/',
+    finale: './images/finale/'
+  };
+
+  // =========================================================================
+  // ★ CẤU HÌNH MÀN HÌNH KẾT (Cảm ơn 3–4s → Credit .txt → 2 Nút & Ảnh nền) ★
+  // =========================================================================
+  window.JOURNEY_FINALE_CONFIG = {
+    introDurationMs: 3600,          // Thời gian hiện chữ "Cảm ơn vì đã đồng hành" (ms): 3600 = 3.6 giây
+    creditsFile: './credits.txt',   // Đường dẫn file credit dạng .txt đặt cạnh index.html
+    creditsAlign: 'center',         // Căn lề mặc định cho credit: 'center' | 'left' | 'right'
+    creditsSpeedPxPerSec: 64,       // Tốc độ cuộn credit (px/giây) — số càng lớn chạy càng nhanh
+    creditsMinDurationMs: 11000,    // Thời lượng credit tối thiểu (ms)
+    creditsMaxDurationMs: 65000,    // Thời lượng credit tối đa (ms)
+
+    // Ảnh nền cho Giai đoạn 3 (nếu để trống '' hoặc chưa có ảnh, web tự dùng nền hồng pastel!)
+    // Khi có ảnh thật, bỏ vào './images/finale/bg.webp' rồi đổi dòng dưới thành './images/finale/bg.webp'
+    backgroundImage: '',
+    backgroundOverlayOpacity: 0.46, // Độ tối lớp phủ trên ảnh nền (0 → 0.9) để chữ & 2 nút dễ đọc
+    backgroundBlur: '0px'           // Làm mờ nhẹ ảnh nền nếu muốn (VD: '2px')
   };
 
   // Cấu hình chặn màn hình dọc & màn hình quá nhỏ để đảm bảo bố cục ngang đẹp mắt

@@ -52,16 +52,39 @@
     <div id="dynamicNodesMount"></div>
 
     <section id="node-finale" class="journey-screen screen-finale" data-screen-type="finale">
+      <div id="finaleBgLayer" class="finale-bg-layer" aria-hidden="true">
+        <img id="finaleBgImg" alt="" />
+      </div>
+      <div class="finale-bg-scrim" aria-hidden="true"></div>
       <div class="ambient-orb ambient-orb-1" aria-hidden="true"></div>
       <div class="ambient-orb ambient-orb-2" aria-hidden="true"></div>
-      <div class="finale-content">
-        <span id="finaleTag" class="pill-tag">💖 TO BE CONTINUED</span>
-        <h2 id="finaleTitle" class="hero-display-title">Cảm Ơn Vì Đã Đồng Hành</h2>
-        <p id="finaleSubtitle" class="hero-subtext"></p>
-        <div class="intro-actions">
-          <button id="replayJourneyBtn" class="btn-primary-pink" type="button">Quay lại từ đầu ↑</button>
+      <div id="finaleIntroStage" class="finale-stage finale-intro-stage" aria-hidden="true">
+        <div class="finale-intro-inner">
+          <span id="finaleTag" class="pill-tag">💖 TO BE CONTINUED</span>
+          <h2 id="finaleTitle" class="hero-display-title">Cảm Ơn Vì Đã Đồng Hành</h2>
+          <p id="finaleSubtitle" class="hero-subtext"></p>
+          <div class="finale-intro-timer-bar" aria-hidden="true">
+            <div class="finale-intro-timer-fill"></div>
+          </div>
         </div>
       </div>
+      <div id="finaleCreditsStage" class="finale-stage finale-credits-stage" aria-hidden="true">
+        <div id="finaleCreditsViewport" class="finale-credits-viewport" title="Nhấn giữ để tua nhanh credit">
+          <div id="finaleCreditsRoll" class="finale-credits-roll credit-align-center"></div>
+        </div>
+        <span id="finaleCreditsHint" class="finale-credits-hint">Giữ chuột / chạm để tua nhanh</span>
+      </div>
+      <div id="finaleEndStage" class="finale-stage finale-end-stage" aria-hidden="true">
+        <div class="finale-end-inner">
+          <span id="finaleEndTag" class="pill-tag">✨ HẸN GẶP LẠI</span>
+          <h2 id="finaleEndTitle" class="hero-display-title">Viết Tiếp Chương Mới Nhé!</h2>
+          <p id="finaleEndSubtitle" class="hero-subtext"></p>
+          <div id="finaleButtonsRow" class="finale-buttons-row">
+            <button id="replayJourneyBtn" class="btn-primary-pink finale-action-btn" type="button">Quay lại từ đầu ↑</button>
+          </div>
+        </div>
+      </div>
+      <button id="finaleSkipBtn" class="finale-skip-btn" type="button">Xem credit ›</button>
     </section>
   </main>
 
@@ -98,10 +121,49 @@
       <span id="screenBlockerTag" class="pill-tag screen-blocker-tag">💻 MÀN HÌNH NGANG</span>
       <h2 id="screenBlockerTitle" class="screen-blocker-title">Hãy xoay ngang hoặc mở trên máy tính nhé</h2>
       <p id="screenBlockerDesc" class="screen-blocker-desc"></p>
-      <div id="screenBlockerSizeBadge" class="screen-blocker-size">Tối thiểu: 960 × 540 px</div>
+      <div id="screenBlockerSizeBadge" class="screen-blocker-size"></div>
     </div>
   </div>
 
+  <!-- 0. Dự phòng nội dung credits.txt (trên localhost/web server luôn ưu tiên đọc ./credits.txt) -->
+  <script type="text/plain" id="story-credits-txt">
+# =========================================================================
+# FILE CREDIT MÀN HÌNH KẾT (credits.txt)
+# - Mọi dòng bắt đầu bằng dấu # là ghi chú (sẽ bị ẩn khi chạy web)
+# - Mặc định toàn bộ nội dung được căn GIỮA (có thể ghi [ALIGN: left|center|right] ở dòng đầu)
+# - Cú pháp tùy chọn (không bắt buộc — gõ chữ bình thường vẫn tự căn giữa đẹp mắt):
+#     === Tiêu đề lớn ===
+#     [SECTION] Tên mục nhỏ
+#     Vai trò | Tên người / Nhóm
+#     > Câu trích dẫn in nghiêng
+#     ---  (đường gạch ngang trang trí)
+# =========================================================================
+[ALIGN: center]
+
+=== Hành Trình Của Chúng Ta ===
+> “Từng khoảnh khắc nhỏ ghép lại thành một ký ức thật đẹp.”
+
+---
+
+[SECTION] Ý tưởng & Kịch bản
+Thiết kế hành trình | Team Kỷ Niệm
+Nội dung & Câu chuyện | Tất cả thành viên
+
+[SECTION] Hình ảnh & Âm thanh
+Khoảnh khắc & Nhiếp ảnh | Album chung của cả nhóm
+Âm thanh & Nhạc nền | Pastel Music Box
+
+[SECTION] Lời cảm ơn đặc biệt
+Gửi tới | Những người đã luôn ở bên
+Đồng hành từ | Chặng 01 đến Chặng 09
+
+---
+
+Cảm ơn bạn đã dành thời gian
+xem trọn vẹn hành trình này từ đầu đến cuối.
+
+Hẹn gặp lại ở những chặng đường rực rỡ hơn nữa!
+  </script>
   <!-- 1. File sửa chữ dành cho người không biết code -->
   <script src="./content.js"></script>
   <!-- 2. Cấu hình 5 mảnh Welcome (X/Y, độ dày khe) & đường dẫn ảnh từng chương -->

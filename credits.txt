@@ -1,0 +1,36 @@
+# =========================================================================
+# FILE CREDIT MÀN HÌNH KẾT (credits.txt)
+# - Mọi dòng bắt đầu bằng dấu # là ghi chú (sẽ bị ẩn khi chạy web)
+# - Mặc định toàn bộ nội dung được căn GIỮA (có thể ghi [ALIGN: left|center|right] ở dòng đầu)
+# - Cú pháp tùy chọn (không bắt buộc — gõ chữ bình thường vẫn tự căn giữa đẹp mắt):
+#     === Tiêu đề lớn ===
+#     [SECTION] Tên mục nhỏ
+#     Vai trò | Tên người / Nhóm
+#     > Câu trích dẫn in nghiêng
+#     ---  (đường gạch ngang trang trí)
+# =========================================================================
+[ALIGN: center]
+
+=== Hành Trình Của Chúng Ta ===
+> “Từng khoảnh khắc nhỏ ghép lại thành một ký ức thật đẹp.”
+
+---
+
+[SECTION] Ý tưởng & Kịch bản
+Thiết kế hành trình | Team Kỷ Niệm
+Nội dung & Câu chuyện | Tất cả thành viên
+
+[SECTION] Hình ảnh & Âm thanh
+Khoảnh khắc & Nhiếp ảnh | Album chung của cả nhóm
+Âm thanh & Nhạc nền | Pastel Music Box
+
+[SECTION] Lời cảm ơn đặc biệt
+Gửi tới | Những người đã luôn ở bên
+Đồng hành từ | Chặng 01 đến Chặng 09
+
+---
+
+Cảm ơn bạn đã dành thời gian
+xem trọn vẹn hành trình này từ đầu đến cuối.
+
+Hẹn gặp lại ở những chặng đường rực rỡ hơn nữa!

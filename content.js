@@ -12,81 +12,42 @@ window.STORY_CONTENT = {
   pageTitle: 'Hành Trình Kỷ Niệm',
 
   // -----------------------------------------------------------------------
-  // 1. MÀN HÌNH MỞ ĐẦU (WELCOME) & INTRO KIỂU NETFLIX
-  // -----------------------------------------------------------------------
-  welcome: {
-    tag: '✨ SPECIAL JOURNEY TIMELINE',
-    title: 'Hành Trình Của Chúng Ta',
-    subtitle: 'Chín chặng đường, chín mảnh ghép ký ức pastel. Nhấn nút bên dưới để mở đầu hành trình nhé!',
-    startButton: 'Bắt đầu hành trình ↓',
-
-    // Nút bỏ qua hiệu ứng chuyển cảnh mở màn kiểu Netflix (chỉ chạy nền ảnh, không tiếng & không chữ)
-    netflixSkipButton: 'Bỏ qua ✕',
-
-    // Chú thích khi nhấn vào ảnh nền Welcome để xem trọn khung hình
-    imageCaption: 'XD',
-    triptychCaptions: [
-      'Mảnh bên trái',
-      'Mảnh trung tâm',
-      'Mảnh bên phải'
-    ],
-    panoramaCaption: 'Ảnh toàn cảnh 21:9',
-    viewportAria: 'Xem trọn ảnh nền mở đầu',
-    prevAria: 'Xem ảnh bên trái',
-    nextAria: 'Xem ảnh bên phải'
-  },
-
-  // -----------------------------------------------------------------------
-  // 2. THANH TIMELINE, NÚT NHẠC NỀN, LIGHTBOX & THÔNG BÁO
-  // -----------------------------------------------------------------------
-  timeline: {
-    ariaLabel: 'Thanh tiến trình hành trình',
-    navAria: 'Các chặng hành trình'
-  },
-
-  bgm: {
-    onLabel: 'BGM: Bật',
-    offLabel: 'BGM: Tắt',
-    buttonTitle: 'Nhạc nền xuyên suốt hành trình',
-    ariaLabel: 'Bật hoặc tắt nhạc nền',
-    unsupportedToast: 'Trình duyệt không hỗ trợ phát âm thanh nền.',
-    fallbackToast: 'Không mở được file nhạc riêng — chuyển sang hộp nhạc pastel ♪'
-  },
-
-  lightbox: {
-    closeAria: 'Đóng ảnh',
-    prevAria: 'Ảnh trước',
-    nextAria: 'Ảnh tiếp theo',
-    openPhotoPrefix: 'Phóng to ảnh:',
-    defaultAlt: 'Xem phóng to'
-  },
-
-  media: {
-    fallbackImgText: 'Chưa tải được ảnh'
-  },
-
-  // -----------------------------------------------------------------------
-  // 2B. THÔNG BÁO KHI DÙNG MÀN HÌNH DỌC HOẶC CỬA SỔ QUÁ NHỎ
-  // -----------------------------------------------------------------------
-  screenBlocker: {
-    tagPortrait: '📱 XOAY NGANG MÀN HÌNH',
-    tagSmall: '💻 MỞ RỘNG CỬA SỔ',
-    titlePortrait: 'Hãy xoay ngang hoặc mở trên máy tính nhé',
-    titleSmall: 'Cửa sổ hiện tại hơi nhỏ',
-    descPortrait: 'Hành trình này được thiết kế cho màn hình ngang rộng để hiển thị trọn vẹn hiệu ứng và bố cục từng chặng.',
-    descSmall: 'Bạn hãy phóng to cửa sổ trình duyệt hoặc mở trên máy tính/laptop để có trải nghiệm đẹp nhất nhé!',
-    currentSizePrefix: 'Hiện tại:',
-    minSizePrefix: 'Tối thiểu:'
-  },
-
-  // -----------------------------------------------------------------------
-  // 3. MÀN HÌNH KẾT (FINALE)
+  // 3. MÀN HÌNH KẾT (FINALE: Cảm ơn 3–4s → Credit credits.txt → 2 Nút & Ảnh nền)
   // -----------------------------------------------------------------------
   finale: {
+    // Giai đoạn 1: chữ mở đầu hiện khoảng 3–4 giây
     tag: '💖 TO BE CONTINUED',
     title: 'Cảm Ơn Vì Đã Đồng Hành',
     subtitle: 'XD',
-    replayButton: 'Quay lại từ đầu ↑'
+
+    // Nút nhỏ góc trên phải khi chờ hoặc đang chạy credit
+    skipToCreditsButton: 'Xem credit ›',
+    skipCreditsButton: 'Bỏ qua credit ›',
+    creditsHoldHint: 'Giữ chuột / chạm để tua nhanh',
+
+    // Giai đoạn 3: nội dung & 2 nút hiện sau khi credit chạy xong
+    endTag: '✨ HẸN GẶP LẠI',
+    endTitle: 'Viết Tiếp Chương Mới Nhé!',
+    endSubtitle: 'Mọi kỷ niệm hôm nay đều sẽ là hành trang tuyệt vời cho ngày mai.',
+
+    // Tùy chỉnh đúng 2 nút xuất hiện sau đoạn credit:
+    // - style: 'primary' (nút hồng nổi) hoặc 'secondary' (nút trắng/kính)
+    // - action: 'replay' (quay lại từ đầu) | 'replayCredits' (chạy lại credit) | 'link' (mở href)
+    // - Nếu điền href (VD: 'https://...'), nút sẽ tự mở trang đó ở tab mới!
+    buttons: [
+      {
+        label: 'Quay lại từ đầu ↑',
+        action: 'replay',
+        href: '',
+        style: 'primary'
+      },
+      {
+        label: 'Xem lại credit ↺',
+        action: 'replayCredits',
+        href: '',
+        style: 'secondary'
+      }
+    ]
   },
 
   // -----------------------------------------------------------------------
