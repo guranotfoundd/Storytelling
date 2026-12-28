@@ -390,7 +390,7 @@
       {
         src: makeWelcomeSplitSvg(), // Đổi thành './images/welcome/banner.webp'
         name: 'welcome.svg',
-        caption: WC.imageCaption || 'Ảnh mở đầu hành trình'
+        caption: WC.imageCaption || 'XD'
       }
     ]
 
