@@ -2,22 +2,17 @@
 <html lang="vi">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#fff6fa" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Hành Trình Kỷ Niệm</title>
-
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link
-    href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Be+Vietnam+Pro:ital,wght@0,400;0,500;0,600;0,700;1,500;1,600&display=swap"
-    rel="stylesheet"
-  />
+  <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Be+Vietnam+Pro:ital,wght@0,400;0,500;0,600;0,700;1,500;1,600&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="./css/style.css" />
 </head>
 <body>
   <header id="topTimelineBar" class="top-timeline-bar is-hidden" aria-label="Thanh tiến trình hành trình">
     <div class="timeline-inner">
-      <div id="timelineTrackWrap" class="timeline-track-wrap">
+      <div class="timeline-track-wrap">
         <div class="timeline-track-bg"></div>
         <div id="timelineTrackFill" class="timeline-track-fill"></div>
         <nav id="horizontalNodes" class="horizontal-nodes" aria-label="Các chặng hành trình"></nav>
@@ -26,50 +21,29 @@
     </div>
   </header>
 
-  <button
-    id="bgmToggleBtn"
-    class="bgm-floating-btn"
-    type="button"
-    aria-pressed="false"
-    aria-label="Bật hoặc tắt nhạc nền"
-    title="Nhạc nền xuyên suốt hành trình"
-  >
+  <button id="bgmToggleBtn" class="bgm-floating-btn" type="button" aria-label="Bật hoặc tắt nhạc nền" aria-pressed="false" title="Nhạc nền xuyên suốt hành trình">
     <span id="bgmIcon" class="bgm-icon" aria-hidden="true">♪</span>
     <span id="bgmLabel" class="bgm-label">BGM: Tắt</span>
   </button>
 
-  <div id="toastNotice" class="toast-notice" role="status" aria-live="polite"></div>
-
-  <main id="journeyContainer" class="journey-container">
+  <main id="journeyContainer" class="journey-container is-welcome-locked">
     <section id="node-intro" class="journey-screen screen-intro is-active" data-screen-type="intro">
-      <div
-        id="welcomeBgViewport"
-        class="welcome-bg-viewport"
-        role="button"
-        tabindex="0"
-        aria-label="Ảnh nền mở đầu — nhấn để xem chi tiết toàn bộ"
-      >
-        <div id="welcomeBgTrack" class="welcome-bg-track"></div>
+      <div id="welcomeBgViewport" class="welcome-bg-viewport" role="button" tabindex="0" aria-label="Xem trọn ảnh nền mở đầu">
+        <div id="welcomeBgTrack" class="welcome-bg-track mode-static-split"></div>
       </div>
       <div class="welcome-bottom-scrim" aria-hidden="true"></div>
-      <button id="welcomePanPrev" class="welcome-pan-btn welcome-pan-prev is-hidden" type="button" aria-label="Xem phần bên trái">‹</button>
-      <button id="welcomePanNext" class="welcome-pan-btn welcome-pan-next is-hidden" type="button" aria-label="Xem phần bên phải">›</button>
+      <button id="welcomePanPrev" class="welcome-pan-btn welcome-pan-prev is-hidden" type="button" aria-label="Xem ảnh bên trái">‹</button>
+      <button id="welcomePanNext" class="welcome-pan-btn welcome-pan-next is-hidden" type="button" aria-label="Xem ảnh bên phải">›</button>
       <div class="intro-bottom-dock">
+        <span id="introTag" class="pill-tag pill-tag-glass">✨ SPECIAL JOURNEY TIMELINE</span>
+        <h1 id="introTitle" class="hero-display-title">Hành Trình Của Chúng Ta</h1>
+        <p id="introSubtitle" class="hero-subtext"></p>
+        <div class="intro-actions">
+          <button id="startJourneyBtn" class="btn-primary-pink btn-netflix-start" type="button">Bắt đầu hành trình ↓</button>
+        </div>
         <div id="welcomeControls" class="welcome-controls is-hidden">
           <div id="welcomePanProgress" class="welcome-pan-progress is-hidden" aria-hidden="true">
             <div id="welcomePanProgressThumb" class="welcome-pan-progress-thumb"></div>
-          </div>
-        </div>
-        <div class="intro-content">
-          <span id="welcomeTag" class="pill-tag">✨ SPECIAL JOURNEY TIMELINE</span>
-          <h1 id="welcomeTitle" class="hero-display-title">Hành Trình Của Chúng Ta</h1>
-          <p id="welcomeSubtitle" class="hero-subtext">
-            Chín chặng đường, chín mảnh ghép ký ức pastel. Cuộn xuống để mở từng trang hành trình nhé!
-          </p>
-          <div class="intro-actions">
-            <button id="startJourneyBtn" class="btn-primary-pink" type="button">
-              Bắt đầu hành trình ↓
-            </button>
           </div>
         </div>
       </div>
@@ -78,43 +52,59 @@
     <div id="dynamicNodesMount"></div>
 
     <section id="node-finale" class="journey-screen screen-finale" data-screen-type="finale">
-      <div class="ambient-orb orb-1" aria-hidden="true"></div>
-      <div class="ambient-orb orb-2" aria-hidden="true"></div>
+      <div class="ambient-orb ambient-orb-1" aria-hidden="true"></div>
+      <div class="ambient-orb ambient-orb-2" aria-hidden="true"></div>
       <div class="finale-content">
-        <span class="pill-tag">💖 TO BE CONTINUED</span>
-        <h2 class="hero-display-title">Cảm Ơn Vì Đã Đồng Hành</h2>
-        <p class="hero-subtext">
-          XD.
-        </p>
+        <span id="finaleTag" class="pill-tag">💖 TO BE CONTINUED</span>
+        <h2 id="finaleTitle" class="hero-display-title">Cảm Ơn Vì Đã Đồng Hành</h2>
+        <p id="finaleSubtitle" class="hero-subtext"></p>
         <div class="intro-actions">
-          <button id="replayJourneyBtn" class="btn-primary-pink" type="button">
-            Quay lại từ đầu ↑
-          </button>
+          <button id="replayJourneyBtn" class="btn-primary-pink" type="button">Quay lại từ đầu ↑</button>
         </div>
       </div>
     </section>
   </main>
 
-  <div
-    id="lightboxModal"
-    class="lightbox-modal"
-    role="dialog"
-    aria-modal="true"
-    aria-hidden="true"
-    aria-labelledby="lightboxCaption"
-  >
+  <div id="lightboxModal" class="lightbox-modal" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="lightboxCaption">
     <button id="lightboxClose" class="lightbox-close" type="button" aria-label="Đóng ảnh">✕</button>
-    <button id="lightboxPrev" class="lightbox-nav-btn lightbox-prev is-hidden" type="button" aria-label="Ảnh trước">‹</button>
-    <div class="lightbox-stage">
+    <button id="lightboxPrev" class="lightbox-nav lightbox-prev is-hidden" type="button" aria-label="Ảnh trước">‹</button>
+    <div class="lightbox-img-wrap">
       <img id="lightboxImg" src="" alt="Xem phóng to" />
     </div>
-    <button id="lightboxNext" class="lightbox-nav-btn lightbox-next is-hidden" type="button" aria-label="Ảnh tiếp theo">›</button>
+    <button id="lightboxNext" class="lightbox-nav lightbox-next is-hidden" type="button" aria-label="Ảnh tiếp theo">›</button>
     <div class="lightbox-meta">
       <p id="lightboxCaption" class="lightbox-caption"></p>
       <span id="lightboxCounter" class="lightbox-counter is-hidden"></span>
     </div>
   </div>
 
+  <div id="toastNotice" class="toast-notice" role="status" aria-live="polite"></div>
+
+  <div id="screenBlocker" class="screen-blocker is-css-auto" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="screenBlockerTitle">
+    <div class="screen-blocker-card">
+      <div class="screen-blocker-icon-wrap" aria-hidden="true">
+        <svg class="blocker-icon blocker-icon-portrait" viewBox="0 0 88 88" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <rect x="26" y="14" width="36" height="60" rx="8" stroke="currentColor" stroke-width="4.5" fill="rgba(255,255,255,0.65)" />
+          <circle cx="44" cy="64" r="3" fill="currentColor" />
+          <path d="M44 26 H58 M52 20 L58 26 L52 32" stroke="#db2777" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+        <svg class="blocker-icon blocker-icon-small" viewBox="0 0 88 88" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <rect x="12" y="20" width="64" height="44" rx="7" stroke="currentColor" stroke-width="4.5" fill="rgba(255,255,255,0.65)" />
+          <path d="M32 72 H56" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" />
+          <path d="M44 64 V72" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" />
+          <path d="M24 32 H32 M24 32 V40 M64 52 H56 M64 52 V44" stroke="#db2777" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+      </div>
+      <span id="screenBlockerTag" class="pill-tag screen-blocker-tag">💻 MÀN HÌNH NGANG</span>
+      <h2 id="screenBlockerTitle" class="screen-blocker-title">Hãy xoay ngang hoặc mở trên máy tính nhé</h2>
+      <p id="screenBlockerDesc" class="screen-blocker-desc"></p>
+      <div id="screenBlockerSizeBadge" class="screen-blocker-size">Tối thiểu: 960 × 540 px</div>
+    </div>
+  </div>
+
+  <!-- 1. File sửa chữ dành cho người không biết code -->
+  <script src="./content.js"></script>
+  <!-- 2. Cấu hình 5 mảnh Welcome (X/Y, độ dày khe) & đường dẫn ảnh từng chương -->
   <script src="./js/data.js"></script>
   <script src="./js/bgm.js"></script>
   <script src="./js/app.js"></script>

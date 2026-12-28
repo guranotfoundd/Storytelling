@@ -1,11 +1,14 @@
 // =========================================================================
 // BGM CONTROLLER + SMOOTH GAINNODE AUTO-DUCKING (js/bgm.js)
-// - Không gửi request mp3 sớm gây đỏ 404 khi chưa khai báo src
-// - Fade mượt qua GainNode (ăn cả trên iOS Safari)
-// - Bảo vệ chống câm tiếng khi mở qua file:// hoặc cross-origin
-// - Đếm media đang phát bằng Set, có bgmSession chống bấm nhanh race condition
 // =========================================================================
 (function () {
+  const C = window.STORY_CONTENT || {};
+  const bgmText = C.bgm || {};
+  const ON_LABEL = bgmText.onLabel || 'BGM: Bật';
+  const OFF_LABEL = bgmText.offLabel || 'BGM: Tắt';
+  const UNSUPPORTED_MSG = bgmText.unsupportedToast || 'Trình duyệt không hỗ trợ phát âm thanh nền.';
+  const FALLBACK_MSG = bgmText.fallbackToast || 'Không mở được file nhạc riêng — chuyển sang hộp nhạc pastel ♪';
+
   const cfg = window.JOURNEY_BGM_CONFIG || {};
   const NORMAL_VOL = typeof cfg.normalVolume === 'number' ? cfg.normalVolume : 0.28;
   const DUCKED_VOL = typeof cfg.duckedVolume === 'number' ? cfg.duckedVolume : 0.035;
@@ -15,6 +18,10 @@
   const bgmBtn = document.getElementById('bgmToggleBtn');
   const bgmLabel = document.getElementById('bgmLabel');
   if (!bgmBtn || !bgmLabel) return;
+
+  if (bgmText.buttonTitle) bgmBtn.title = bgmText.buttonTitle;
+  if (bgmText.ariaLabel) bgmBtn.setAttribute('aria-label', bgmText.ariaLabel);
+  bgmLabel.textContent = OFF_LABEL;
 
   let isPlaying = false;
   let isStarting = false;
@@ -27,8 +34,8 @@
   let volumeRampTimer = null;
   let step = 0;
   let bgmSession = 0;
-  const activeMedia = new Set();
 
+  const activeMedia = new Set();
   const melody = [
     523.25, 659.25, 783.99, 987.77,
     783.99, 659.25, 587.33, 783.99,
@@ -84,8 +91,7 @@
       let count = 0;
       volumeRampTimer = setInterval(() => {
         count++;
-        const next = startVol + (diff * count) / steps;
-        htmlAudio.volume = Math.max(0, Math.min(1, next));
+        htmlAudio.volume = Math.max(0, Math.min(1, startVol + (diff * count) / steps));
         if (count >= steps) clearInterval(volumeRampTimer);
       }, 26);
     }
@@ -95,7 +101,7 @@
     bgmBtn.classList.toggle('is-playing', isPlaying);
     bgmBtn.classList.toggle('is-ducked', isPlaying && activeMedia.size > 0);
     bgmBtn.setAttribute('aria-pressed', String(isPlaying));
-    bgmLabel.textContent = isPlaying ? 'BGM: Bật' : 'BGM: Tắt';
+    bgmLabel.textContent = isPlaying ? ON_LABEL : OFF_LABEL;
   }
 
   function playMusicBoxStep() {
@@ -118,9 +124,8 @@
     filter.type = 'lowpass';
     filter.frequency.setValueAtTime(2400, now);
 
-    const amp = 0.24;
     noteGain.gain.setValueAtTime(0.0001, now);
-    noteGain.gain.exponentialRampToValueAtTime(amp, now + 0.035);
+    noteGain.gain.exponentialRampToValueAtTime(0.24, now + 0.035);
     noteGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.95);
     overtoneGain.gain.setValueAtTime(0.18, now);
 
@@ -142,14 +147,10 @@
     if (!ctx) {
       isPlaying = false;
       syncButtonUI();
-      if (window.showJourneyToast) {
-        window.showJourneyToast('Trình duyệt không hỗ trợ phát âm thanh nền.');
-      }
+      if (window.showJourneyToast) window.showJourneyToast(UNSUPPORTED_MSG);
       return false;
     }
-    if (ctx.state === 'suspended') {
-      ctx.resume().catch(() => {});
-    }
+    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
     isPlaying = true;
     applyGainSmooth();
     syncButtonUI();
@@ -183,7 +184,7 @@
       htmlAudio.volume = mediaNodeConnected ? 1 : getTargetVolume();
       await htmlAudio.play();
       if (session !== bgmSession) {
-        try { htmlAudio.pause(); } catch (_err) {}
+        try { htmlAudio.pause(); } catch (_) {}
         return false;
       }
       useSynth = false;
@@ -193,7 +194,7 @@
       return true;
     } catch (_err) {
       if (htmlAudio) {
-        try { htmlAudio.pause(); } catch (_e) {}
+        try { htmlAudio.pause(); } catch (_) {}
       }
       return false;
     }
@@ -208,18 +209,14 @@
         const ok = await tryStartCustomAudio(session);
         if (session !== bgmSession) return;
         if (!ok) {
-          if (window.showJourneyToast) {
-            window.showJourneyToast('Không mở được file nhạc riêng — chuyển sang hộp nhạc pastel ♪');
-          }
+          if (window.showJourneyToast) window.showJourneyToast(FALLBACK_MSG);
           startSynthLoop();
         }
       } else {
         startSynthLoop();
       }
     } finally {
-      if (session === bgmSession) {
-        isStarting = false;
-      }
+      if (session === bgmSession) isStarting = false;
     }
   }
 
@@ -230,7 +227,7 @@
     clearInterval(synthTimer);
     clearInterval(volumeRampTimer);
     if (htmlAudio) {
-      try { htmlAudio.pause(); } catch (_err) {}
+      try { htmlAudio.pause(); } catch (_) {}
     }
     syncButtonUI();
   }
@@ -260,18 +257,10 @@
       if (el) activeMedia.delete(el);
       applyGainSmooth();
     },
-    duck() {
-      activeMedia.add('manual');
-      applyGainSmooth();
-    },
-    unduck() {
-      activeMedia.delete('manual');
-      applyGainSmooth();
-    },
     pauseAllNodeMedia() {
       document.querySelectorAll('#dynamicNodesMount audio, #dynamicNodesMount video').forEach((m) => {
         if (!m.paused) {
-          try { m.pause(); } catch (_err) {}
+          try { m.pause(); } catch (_) {}
         }
         activeMedia.delete(m);
       });

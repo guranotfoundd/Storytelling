@@ -1,16 +1,20 @@
 // =========================================================================
-// DỮ LIỆU 9 MỐC HÀNH TRÌNH & CẤU HÌNH WELCOME / BGM (js/data.js)
-// Thay ảnh/nhạc/video mẫu bằng file thật trong ./images, ./sounds, ./videos
-//
-// Các trường mở rộng hỗ trợ cho từng mốc:
-// - characterScale / characterOffsetX / characterOffsetY (tinh chỉnh ảnh PNG)
-// - audio: './sounds/stage04.mp3' (hỗ trợ cả hero lẫn collage)
-// - audioLabel: 'Tên đoạn voice/nhạc'
-// - video: './videos/stage04.mp4' (tự hạ nhỏ BGM và dừng khi rời chặng)
-// - videoPoster: './images/poster04.jpg'
-// - photos: ảnh ({ src, caption }) hoặc video ({ type: 'video', src, poster, caption })
+// CẤU HÌNH KỸ THUẬT, CHIA 5 MẢNH WELCOME & ĐƯỜNG DẪN ẢNH TỪNG CHƯƠNG (js/data.js)
+// - Toàn bộ chữ hiển thị nằm ở file ../content.js (người không biết code chỉ cần sửa file đó)
+// - Khi có ảnh thật, bỏ vào đúng thư mục từng chương:
+//     ./images/welcome/       -> ảnh nền mở đầu
+//     ./images/chuong-01/     -> ảnh nhân vật PNG Chương 01
+//     ./images/chuong-02/     -> ảnh nền + nhân vật PNG Chương 02
+//     ./images/chuong-03/ ... ./images/chuong-09/
+//     ./sounds/               -> nhạc nền bgm.mp3 & voice từng chương
+//     ./videos/               -> video kỷ niệm (nếu có)
 // =========================================================================
 (function () {
+  const C = window.STORY_CONTENT || {};
+  const CH = C.chapters || {};
+  const WC = C.welcome || {};
+  const fallbackText = (C.media && C.media.fallbackImgText) || 'Chưa tải được ảnh';
+
   function svgToUri(svg) {
     return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg.trim());
   }
@@ -24,16 +28,17 @@
       .replace(/'/g, '&apos;');
   }
 
-  // Ảnh SVG dự phòng nếu file ảnh thật bị thiếu / 404
+  // Ảnh dự phòng nếu file ảnh trong ./images/chuong-XX/ bị thiếu hoặc sai tên
   window.JOURNEY_FALLBACK_IMG = svgToUri(`
     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 560" width="800" height="560">
       <rect width="800" height="560" rx="28" fill="#fce7f3"/>
       <circle cx="400" cy="230" r="95" fill="#fbcfe8"/>
       <text x="400" y="252" text-anchor="middle" font-size="72">🌸</text>
-      <text x="400" y="400" text-anchor="middle" font-family="system-ui, sans-serif" font-weight="700" font-size="26" fill="#831843">Chưa tải được ảnh</text>
+      <text x="400" y="400" text-anchor="middle" font-family="system-ui, sans-serif" font-weight="700" font-size="26" fill="#831843">${escapeXml(fallbackText)}</text>
     </svg>
   `);
 
+  // Helper tạo thẻ ảnh gradient gọn nhẹ cho các chặng Collage
   function makeCardSvg(colorA, colorB, emoji, text) {
     return svgToUri(`
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 560" width="800" height="560">
@@ -51,7 +56,13 @@
     `);
   }
 
-  function makeSceneSvg(colorA, colorB, hillColor, label) {
+  function makeSceneSvg(colorA, colorB, hillColor, label, opts) {
+    const o = opts || {};
+    const labelY = o.labelY != null ? o.labelY : 455;
+    const labelOpacity = o.labelOpacity != null ? o.labelOpacity : 0.24;
+    const labelEl = label
+      ? `<text x="800" y="${escapeXml(labelY)}" text-anchor="middle" font-family="system-ui, sans-serif" font-weight="800" font-size="32" fill="#831843" opacity="${escapeXml(labelOpacity)}" letter-spacing="8">${escapeXml(label)}</text>`
+      : '';
     return svgToUri(`
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" width="1600" height="900">
         <defs>
@@ -72,12 +83,12 @@
           <circle cx="260" cy="210" r="6"/><circle cx="440" cy="140" r="9"/><circle cx="1180" cy="190" r="7"/>
           <circle cx="1340" cy="310" r="10"/><circle cx="310" cy="430" r="5"/><circle cx="1060" cy="390" r="6"/>
         </g>
-        <text x="800" y="455" text-anchor="middle" font-family="system-ui, sans-serif" font-weight="800" font-size="32" fill="#831843" opacity="0.24" letter-spacing="8">${escapeXml(label)}</text>
+        ${labelEl}
       </svg>
     `);
   }
 
-  // Ảnh nền sakura hoàng hôn 16:9 mẫu (hoa 5 cánh + cành & cánh rơi nối liền mạch qua 2 đường khe dọc)
+  // Ảnh nền sakura pastel mẫu (16:9) có cành hoa & cánh rơi vắt liền qua 4 đường khe của 5 mảnh
   function makeWelcomeSplitSvg() {
     return svgToUri(`
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" width="1600" height="900">
@@ -89,118 +100,84 @@
             <stop offset="82%" stop-color="#f9a8d4"/>
             <stop offset="100%" stop-color="#fb7185"/>
           </linearGradient>
-          <radialGradient id="wsSun" cx="50%" cy="38%" r="36%">
-            <stop offset="0%" stop-color="#ffffff" stop-opacity="0.98"/>
-            <stop offset="32%" stop-color="#fff1f2" stop-opacity="0.78"/>
-            <stop offset="70%" stop-color="#f9a8d4" stop-opacity="0.24"/>
+          <radialGradient id="wsSun" cx="50%" cy="40%" r="36%">
+            <stop offset="0%" stop-color="#ffffff" stop-opacity="0.96"/>
+            <stop offset="35%" stop-color="#fff1f2" stop-opacity="0.72"/>
+            <stop offset="72%" stop-color="#f9a8d4" stop-opacity="0.22"/>
             <stop offset="100%" stop-color="#f472b6" stop-opacity="0"/>
           </radialGradient>
           <linearGradient id="wsHill1" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stop-color="#f472b6" stop-opacity="0.45"/>
+            <stop offset="0%" stop-color="#f472b6" stop-opacity="0.46"/>
             <stop offset="100%" stop-color="#be185d" stop-opacity="0.65"/>
           </linearGradient>
           <linearGradient id="wsHill2" x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stop-color="#9d174d" stop-opacity="0.52"/>
-            <stop offset="100%" stop-color="#500724" stop-opacity="0.9"/>
+            <stop offset="100%" stop-color="#500724" stop-opacity="0.88"/>
           </linearGradient>
-          <g id="sakuraFlower">
-            <ellipse cx="0" cy="-19" rx="11" ry="18" fill="#fff1f6"/>
-            <ellipse cx="0" cy="-19" rx="11" ry="18" fill="#fce7f3" transform="rotate(72)"/>
-            <ellipse cx="0" cy="-19" rx="11" ry="18" fill="#ffe4ef" transform="rotate(144)"/>
-            <ellipse cx="0" cy="-19" rx="11" ry="18" fill="#fbcfe8" transform="rotate(216)"/>
-            <ellipse cx="0" cy="-19" rx="11" ry="18" fill="#fff5f9" transform="rotate(288)"/>
-            <circle cx="0" cy="0" r="6.5" fill="#f472b6"/>
-            <circle cx="0" cy="0" r="2.8" fill="#fef08a"/>
-          </g>
         </defs>
 
-        <!-- Bầu trời chuyển sắc & mặt trăng/quầng sáng chính giữa -->
         <rect width="1600" height="900" fill="url(#wsSky)"/>
-        <circle cx="800" cy="340" r="460" fill="url(#wsSun)"/>
-        <circle cx="800" cy="325" r="134" fill="#ffffff" opacity="0.9"/>
-        <circle cx="800" cy="325" r="168" fill="none" stroke="#ffffff" stroke-width="2.5" opacity="0.42"/>
-        <circle cx="800" cy="325" r="214" fill="none" stroke="#ffffff" stroke-width="1.5" opacity="0.22"/>
+        <circle cx="800" cy="360" r="460" fill="url(#wsSun)"/>
+        <circle cx="800" cy="340" r="142" fill="#ffffff" opacity="0.86"/>
+        <circle cx="800" cy="340" r="176" fill="none" stroke="#ffffff" stroke-width="3" opacity="0.4"/>
 
-        <!-- Mây mềm vắt ngang qua khe -->
-        <g fill="#ffffff" opacity="0.48">
-          <ellipse cx="260" cy="500" rx="250" ry="42"/>
-          <ellipse cx="520" cy="480" rx="205" ry="34"/>
-          <ellipse cx="1095" cy="470" rx="220" ry="38"/>
-          <ellipse cx="1370" cy="508" rx="255" ry="44"/>
+        <g fill="#ffffff" opacity="0.52">
+          <ellipse cx="260" cy="495" rx="220" ry="44"/>
+          <ellipse cx="520" cy="472" rx="195" ry="38"/>
+          <ellipse cx="1095" cy="462" rx="210" ry="42"/>
+          <ellipse cx="1370" cy="505" rx="235" ry="46"/>
         </g>
 
-        <!-- Đồi xa và dải đồi gần tạo chiều sâu -->
-        <path d="M0 605 Q280 512 560 595 T1140 562 T1600 596 L1600 900 L0 900 Z" fill="url(#wsHill1)"/>
-        <path d="M0 688 Q360 608 740 684 T1360 634 T1600 676 L1600 900 L0 900 Z" fill="url(#wsHill2)"/>
+        <path d="M0 610 Q280 515 560 595 T1140 565 T1600 600 L1600 900 L0 900 Z" fill="url(#wsHill1)"/>
+        <path d="M0 690 Q360 610 740 685 T1360 635 T1600 680 L1600 900 L0 900 Z" fill="url(#wsHill2)"/>
 
-        <!-- Cành hoa anh đào duyên dáng vắt qua 2 đường chia (x ≈ 491 & x ≈ 1109) mà không va nhau giữa khung -->
-        <g fill="none" stroke="#4c1528" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M-24 115 C190 142 365 205 645 212" stroke-width="20"/>
-          <path d="M290 164 C395 235 460 282 548 298" stroke-width="10"/>
-          <path d="M1624 88 C1390 130 1225 190 955 214" stroke-width="22"/>
-          <path d="M1305 156 C1215 110 1135 84 1035 72" stroke-width="9"/>
-          <path d="M1624 410 C1380 398 1190 426 985 456" stroke-width="12"/>
-          <path d="M1230 416 C1155 478 1095 516 1020 538" stroke-width="7"/>
-          <path d="M-16 458 C215 418 395 432 585 458" stroke-width="10"/>
+        <!-- Cành hoa anh đào vắt chéo qua cả 4 đường khe dọc (x ≈ 320, 640, 960, 1280) -->
+        <g fill="none" stroke="#4a1525" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M-20 115 Q200 160 400 210 T655 245" stroke-width="20"/>
+          <path d="M270 172 Q365 260 520 308" stroke-width="10"/>
+          <path d="M1630 88 Q1380 155 1170 210 T945 265" stroke-width="22"/>
+          <path d="M1620 420 Q1340 390 1090 445 T880 485" stroke-width="14"/>
+          <path d="M1275 178 Q1210 112 1085 78" stroke-width="10"/>
+          <path d="M1205 422 Q1135 505 1045 548" stroke-width="8"/>
+          <path d="M-10 470 Q260 415 570 465" stroke-width="10"/>
         </g>
 
-        <!-- Cụm hoa anh đào 5 cánh dọc nhánh (nằm vắt ngang đúng mép khe nối liền thị giác) -->
         <g>
-          <use href="#sakuraFlower" transform="translate(150 138) scale(1.35) rotate(12)"/>
-          <use href="#sakuraFlower" transform="translate(275 162) scale(1.1) rotate(36)"/>
-          <use href="#sakuraFlower" transform="translate(382 188) scale(1.42) rotate(-18)"/>
-          <use href="#sakuraFlower" transform="translate(490 210) scale(1.55) rotate(22)"/>
-          <use href="#sakuraFlower" transform="translate(565 216) scale(1.12) rotate(-8)"/>
-          <use href="#sakuraFlower" transform="translate(632 208) scale(0.88) rotate(44)"/>
-          <use href="#sakuraFlower" transform="translate(462 282) scale(1.06) rotate(14)"/>
-          <use href="#sakuraFlower" transform="translate(534 294) scale(0.82) rotate(-28)"/>
-          <use href="#sakuraFlower" transform="translate(310 434) scale(1.08) rotate(20)"/>
-          <use href="#sakuraFlower" transform="translate(492 446) scale(1.18) rotate(-16)"/>
-          <use href="#sakuraFlower" transform="translate(565 456) scale(0.86) rotate(34)"/>
-
-          <use href="#sakuraFlower" transform="translate(1445 118) scale(1.45) rotate(-15)"/>
-          <use href="#sakuraFlower" transform="translate(1312 150) scale(1.25) rotate(26)"/>
-          <use href="#sakuraFlower" transform="translate(1195 174) scale(1.38) rotate(-12)"/>
-          <use href="#sakuraFlower" transform="translate(1110 194) scale(1.52) rotate(18)"/>
-          <use href="#sakuraFlower" transform="translate(1030 206) scale(1.08) rotate(42)"/>
-          <use href="#sakuraFlower" transform="translate(968 212) scale(0.86) rotate(-22)"/>
-          <use href="#sakuraFlower" transform="translate(1062 76) scale(0.96) rotate(10)"/>
-          <use href="#sakuraFlower" transform="translate(1375 402) scale(1.2) rotate(16)"/>
-          <use href="#sakuraFlower" transform="translate(1225 416) scale(1.3) rotate(-20)"/>
-          <use href="#sakuraFlower" transform="translate(1106 438) scale(1.26) rotate(28)"/>
-          <use href="#sakuraFlower" transform="translate(1002 454) scale(0.88) rotate(-14)"/>
+          <g transform="translate(150 145) scale(1)"><circle cx="0" cy="-16" r="18" fill="#fff1f5"/><circle cx="15" cy="-5" r="18" fill="#ffe4ef"/><circle cx="10" cy="14" r="18" fill="#fbcfe8"/><circle cx="-10" cy="14" r="18" fill="#fff1f5"/><circle cx="-15" cy="-5" r="18" fill="#ffe4ef"/><circle cx="0" cy="0" r="6" fill="#ec4899"/></g>
+          <g transform="translate(320 184) scale(1.15)"><circle cx="0" cy="-16" r="18" fill="#ffffff"/><circle cx="15" cy="-5" r="18" fill="#ffe4ef"/><circle cx="10" cy="14" r="18" fill="#f9a8d4"/><circle cx="-10" cy="14" r="18" fill="#fff1f5"/><circle cx="-15" cy="-5" r="18" fill="#fce7f3"/><circle cx="0" cy="0" r="6" fill="#db2777"/></g>
+          <g transform="translate(495 225) scale(1.05)"><circle cx="0" cy="-16" r="18" fill="#fff1f5"/><circle cx="15" cy="-5" r="18" fill="#fbcfe8"/><circle cx="10" cy="14" r="18" fill="#ffe4ef"/><circle cx="-10" cy="14" r="18" fill="#f9a8d4"/><circle cx="-15" cy="-5" r="18" fill="#fff1f5"/><circle cx="0" cy="0" r="6" fill="#ec4899"/></g>
+          <g transform="translate(640 245) scale(1.1)"><circle cx="0" cy="-16" r="18" fill="#ffffff"/><circle cx="15" cy="-5" r="18" fill="#ffe4ef"/><circle cx="10" cy="14" r="18" fill="#fbcfe8"/><circle cx="-10" cy="14" r="18" fill="#fff1f5"/><circle cx="-15" cy="-5" r="18" fill="#f9a8d4"/><circle cx="0" cy="0" r="6" fill="#db2777"/></g>
+          <g transform="translate(335 432) scale(0.92)"><circle cx="0" cy="-16" r="18" fill="#fff1f5"/><circle cx="15" cy="-5" r="18" fill="#ffe4ef"/><circle cx="10" cy="14" r="18" fill="#fbcfe8"/><circle cx="-10" cy="14" r="18" fill="#fff1f5"/><circle cx="-15" cy="-5" r="18" fill="#ffe4ef"/><circle cx="0" cy="0" r="6" fill="#ec4899"/></g>
+          <g transform="translate(960 258) scale(1.08)"><circle cx="0" cy="-16" r="18" fill="#fff1f5"/><circle cx="15" cy="-5" r="18" fill="#f9a8d4"/><circle cx="10" cy="14" r="18" fill="#ffe4ef"/><circle cx="-10" cy="14" r="18" fill="#fbcfe8"/><circle cx="-15" cy="-5" r="18" fill="#ffffff"/><circle cx="0" cy="0" r="6" fill="#db2777"/></g>
+          <g transform="translate(1135 215) scale(1.16)"><circle cx="0" cy="-16" r="18" fill="#ffffff"/><circle cx="15" cy="-5" r="18" fill="#ffe4ef"/><circle cx="10" cy="14" r="18" fill="#f9a8d4"/><circle cx="-10" cy="14" r="18" fill="#fce7f3"/><circle cx="-15" cy="-5" r="18" fill="#fff1f5"/><circle cx="0" cy="0" r="6" fill="#db2777"/></g>
+          <g transform="translate(1285 168) scale(1.2)"><circle cx="0" cy="-16" r="18" fill="#fff1f5"/><circle cx="15" cy="-5" r="18" fill="#fbcfe8"/><circle cx="10" cy="14" r="18" fill="#ffe4ef"/><circle cx="-10" cy="14" r="18" fill="#f9a8d4"/><circle cx="-15" cy="-5" r="18" fill="#fff1f5"/><circle cx="0" cy="0" r="6" fill="#ec4899"/></g>
+          <g transform="translate(1435 128) scale(0.95)"><circle cx="0" cy="-16" r="18" fill="#ffffff"/><circle cx="15" cy="-5" r="18" fill="#ffe4ef"/><circle cx="10" cy="14" r="18" fill="#fbcfe8"/><circle cx="-10" cy="14" r="18" fill="#fff1f5"/><circle cx="-15" cy="-5" r="18" fill="#ffe4ef"/><circle cx="0" cy="0" r="6" fill="#ec4899"/></g>
+          <g transform="translate(1135 436) scale(1.04)"><circle cx="0" cy="-16" r="18" fill="#fff1f5"/><circle cx="15" cy="-5" r="18" fill="#ffe4ef"/><circle cx="10" cy="14" r="18" fill="#fbcfe8"/><circle cx="-10" cy="14" r="18" fill="#f9a8d4"/><circle cx="-15" cy="-5" r="18" fill="#fff1f5"/><circle cx="0" cy="0" r="6" fill="#ec4899"/></g>
+          <g transform="translate(1290 406) scale(1.1)"><circle cx="0" cy="-16" r="18" fill="#ffffff"/><circle cx="15" cy="-5" r="18" fill="#fbcfe8"/><circle cx="10" cy="14" r="18" fill="#ffe4ef"/><circle cx="-10" cy="14" r="18" fill="#fff1f5"/><circle cx="-15" cy="-5" r="18" fill="#f9a8d4"/><circle cx="0" cy="0" r="6" fill="#db2777"/></g>
         </g>
 
-        <!-- Cánh hoa rơi vắt ngang 2 đường khe dọc -->
-        <g fill="#ffe4f0" opacity="0.94">
-          <ellipse cx="486" cy="348" rx="18" ry="8.5" transform="rotate(-24 486 348)"/>
-          <ellipse cx="508" cy="528" rx="15" ry="7" transform="rotate(28 508 528)"/>
-          <ellipse cx="1112" cy="322" rx="19" ry="9" transform="rotate(-18 1112 322)"/>
-          <ellipse cx="1096" cy="542" rx="16" ry="7.5" transform="rotate(22 1096 542)"/>
-          <ellipse cx="695" cy="382" rx="14" ry="6.5" transform="rotate(34 695 382)"/>
-          <ellipse cx="920" cy="306" rx="14" ry="6.5" transform="rotate(-32 920 306)"/>
-          <ellipse cx="320" cy="336" rx="13" ry="6" transform="rotate(18 320 336)"/>
-          <ellipse cx="1310" cy="298" rx="15" ry="7" transform="rotate(-26 1310 298)"/>
-          <ellipse cx="640" cy="552" rx="12" ry="5.5" transform="rotate(-14 640 552)"/>
-          <ellipse cx="955" cy="560" rx="13" ry="6" transform="rotate(30 955 560)"/>
+        <g fill="#ffe4f0" opacity="0.92">
+          <ellipse cx="322" cy="348" rx="18" ry="9" transform="rotate(-24 322 348)"/>
+          <ellipse cx="640" cy="526" rx="16" ry="7" transform="rotate(28 640 526)"/>
+          <ellipse cx="962" cy="342" rx="18" ry="8" transform="rotate(-18 962 342)"/>
+          <ellipse cx="1278" cy="534" rx="17" ry="8" transform="rotate(22 1278 534)"/>
+          <ellipse cx="785" cy="495" rx="15" ry="7" transform="rotate(34 785 495)"/>
+          <ellipse cx="475" cy="368" rx="13" ry="6" transform="rotate(18 475 368)"/>
         </g>
 
-        <!-- Bokeh lấp lánh -->
         <g fill="#ffffff">
-          <circle cx="195" cy="305" r="5" opacity="0.82"/>
-          <circle cx="670" cy="118" r="6.5" opacity="0.72"/>
-          <circle cx="888" cy="138" r="5" opacity="0.82"/>
-          <circle cx="1450" cy="252" r="6" opacity="0.75"/>
-          <circle cx="415" cy="540" r="4" opacity="0.65"/>
-          <circle cx="1225" cy="546" r="5" opacity="0.7"/>
-          <circle cx="240" cy="566" r="14" opacity="0.16"/>
-          <circle cx="1385" cy="548" r="16" opacity="0.16"/>
+          <circle cx="190" cy="310" r="5" opacity="0.8"/>
+          <circle cx="680" cy="125" r="7" opacity="0.72"/>
+          <circle cx="885" cy="145" r="5" opacity="0.82"/>
+          <circle cx="1450" cy="260" r="6" opacity="0.75"/>
+          <circle cx="415" cy="545" r="4" opacity="0.65"/>
+          <circle cx="1225" cy="550" r="5" opacity="0.7"/>
         </g>
       </svg>
     `);
   }
 
-  // Nhân vật SVG mẫu Mốc 01 (thay bằng file PNG/WebP nền trong suốt trong ./images/)
+  // Nhân vật SVG mẫu Chương 01 (thay bằng './images/chuong-01/nhan-vat.png' nền trong suốt)
   const CHAR_STAGE_01 = svgToUri(`
     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 720" width="500" height="720">
       <defs>
@@ -234,7 +211,7 @@
     </svg>
   `);
 
-  // Nhân vật SVG mẫu Mốc 02 (thay bằng file PNG/WebP nền trong suốt trong ./images/)
+  // Nhân vật SVG mẫu Chương 02 (thay bằng './images/chuong-02/nhan-vat.png' nền trong suốt)
   const CHAR_STAGE_02 = svgToUri(`
     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 720" width="520" height="720">
       <defs>
@@ -261,7 +238,6 @@
     </svg>
   `);
 
-  // Helper test 3 ảnh liền kề left - center - right
   function makeTriptychPanelSvg(panelIdx, label) {
     const xOffset = panelIdx * 1600;
     return svgToUri(`
@@ -274,36 +250,17 @@
             <stop offset="76%" stop-color="#f9a8d4"/>
             <stop offset="100%" stop-color="#fda4af"/>
           </linearGradient>
-          <radialGradient id="sunAura" cx="2400" cy="360" r="560" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stop-color="#ffffff" stop-opacity="0.92"/>
-            <stop offset="48%" stop-color="#fbcfe8" stop-opacity="0.45"/>
-            <stop offset="100%" stop-color="#ec4899" stop-opacity="0"/>
-          </radialGradient>
         </defs>
         <rect x="0" y="0" width="4800" height="900" fill="url(#sky3)"/>
-        <circle cx="2400" cy="360" r="560" fill="url(#sunAura)"/>
-        <circle cx="2400" cy="340" r="130" fill="#ffffff" opacity="0.72"/>
-        <circle cx="720" cy="240" r="96" fill="#fef3c7" opacity="0.92"/>
-        <circle cx="764" cy="216" r="88" fill="#d8c3fb" opacity="0.86"/>
-        <g fill="#ffffff" opacity="0.62">
-          <ellipse cx="420" cy="390" rx="190" ry="48"/>
-          <ellipse cx="1480" cy="310" rx="220" ry="52"/>
-          <ellipse cx="1820" cy="260" rx="180" ry="44"/>
-          <ellipse cx="2980" cy="295" rx="230" ry="54"/>
-          <ellipse cx="3480" cy="370" rx="210" ry="50"/>
-          <ellipse cx="4280" cy="250" rx="200" ry="46"/>
-        </g>
         <path d="M0 610 Q500 470 1000 570 T2000 550 T3000 560 T4000 530 T4800 600 L4800 900 L0 900 Z" fill="#ec4899" opacity="0.28"/>
-        <path d="M0 700 Q480 610 960 690 T1920 660 T2880 700 T3840 650 T4800 690 L4800 900 L0 900 Z" fill="#be185d" opacity="0.28"/>
-        <text x="800" y="470" text-anchor="middle" font-size="96" opacity="0.88">🌙</text>
-        <text x="2400" y="425" text-anchor="middle" font-size="110" opacity="0.95">🎂</text>
-        <text x="4000" y="470" text-anchor="middle" font-size="96" opacity="0.88">🌸</text>
+        <text x="800" y="470" text-anchor="middle" font-size="96">🌙</text>
+        <text x="2400" y="425" text-anchor="middle" font-size="110">🎂</text>
+        <text x="4000" y="470" text-anchor="middle" font-size="96">🌸</text>
         <text x="${xOffset + 800}" y="560" text-anchor="middle" font-family="system-ui, sans-serif" font-weight="800" font-size="30" fill="#831843" opacity="0.48" letter-spacing="8">${escapeXml(label)}</text>
       </svg>
     `);
   }
 
-  // Helper test panorama 21:9 (2520x1080 = 2.33)
   function makePanoramaSvg(label) {
     return svgToUri(`
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2520 1080" width="2520" height="1080">
@@ -326,8 +283,30 @@
     `);
   }
 
-  // Cấu hình BGM: để src: '' để chạy hộp nhạc Web Audio mượt mà (không gây lỗi 404).
-  // Khi có file nhạc riêng, bỏ vào ./sounds/bgm.mp3 rồi sửa src: './sounds/bgm.mp3'.
+  // Thư mục ảnh tách riêng cho từng chương trong ./images/
+  window.JOURNEY_IMAGE_FOLDERS = {
+    welcome: './images/welcome/',
+    m1: './images/chuong-01/',
+    m2: './images/chuong-02/',
+    m3: './images/chuong-03/',
+    m4: './images/chuong-04/',
+    m5: './images/chuong-05/',
+    m6: './images/chuong-06/',
+    m7: './images/chuong-07/',
+    m8: './images/chuong-08/',
+    m9: './images/chuong-09/'
+  };
+
+  // Cấu hình chặn màn hình dọc & màn hình quá nhỏ để đảm bảo bố cục ngang đẹp mắt
+  window.JOURNEY_DISPLAY_CONFIG = {
+    blockPortrait: true,     // true = chặn màn hình dọc (chiều cao > chiều rộng)
+    blockSmallScreen: true,  // true = chặn cửa sổ/màn hình nhỏ hơn kích thước tối thiểu bên dưới
+    minWidth: 960,           // Chiều rộng tối thiểu (px)
+    minHeight: 540           // Chiều cao tối thiểu (px)
+  };
+
+  // Cấu hình BGM: để src: '' để phát hộp nhạc Web Audio pastel mặc định.
+  // Khi có file nhạc riêng, bỏ vào ./sounds/bgm.mp3 rồi sửa src: './sounds/bgm.mp3'
   window.JOURNEY_BGM_CONFIG = {
     src: '',
     normalVolume: 0.28,
@@ -335,170 +314,254 @@
     fadeSeconds: 0.1
   };
 
-  // Cấu hình màn hình mở đầu (Welcome Full-Background) — hiện sẵn ngay KHÔNG cần uncomment!
-  // Tự động nhận diện:
-  //  1. Đủ 3 ảnh có tên file "left", "center", "right" => kéo ngang hé mép + hiện mũi tên
-  //  2. Ảnh đơn có tỉ lệ >= 2.1 (~21:9) => cắt ô dọc liên hoàn + kéo quán tính + mũi tên
-  //  3. Mặc định 1 ảnh thường => chia ô dọc bo góc liền mạch (ẩn mũi tên), bấm để xem trọn ảnh!
+  // =========================================================================
+  // ★ CẤU HÌNH MÀN HÌNH MỞ ĐẦU (WELCOME — 5 MẢNH + INTRO KIỂU NETFLIX) ★
+  // =========================================================================
   window.JOURNEY_WELCOME_CONFIG = {
-    tag: '✨ SPECIAL JOURNEY TIMELINE',
-    title: 'Hành Trình Của Chúng Ta',
-    subtitle: 'Chín chặng đường, chín mảnh ghép ký ức pastel. Cuộn xuống để mở từng trang hành trình nhé!',
-
-    // =====================================================================
-    // >>> CHỖ CHỈNH CHIA NỀN MỞ ĐẦU (chỉ chỉnh trong code, không lộ UI) <<<
-    // - splitPanels: true (bật chia ô dọc) | false (1 ảnh phẳng full màn hình)
-    // - splitCount: nhập số nguyên từ 1 đến 8 (tối đa 8 mảnh). VD: đổi 3 -> 5
-    // - splitWeights: tỉ lệ độ rộng từng mảnh. Nếu số phần tử khác splitCount
-    //   thì web tự chia đều (VD muốn 5 mảnh lệch thì nhập đủ 5 số).
-    // - panoramaSplitCount: bỏ comment để ép số mảnh (1–8) cho ảnh 21:9.
-    // - splitGap / splitRadius / splitPadY: khe hở, bo góc, lề trên dưới (px).
-    // - splitGapColor: '#1f0915' (tối nổi tranh) hoặc '#fff6fa' (hồng kem pastel).
-    // =====================================================================
+    // 1. Bật/tắt chia mảnh dọc (true = chia mảnh | false = 1 ảnh phẳng)
     splitPanels: true,
-    splitCount: 5,                  // <-- ĐỔI SỐ MẢNH TẠI ĐÂY (1 đến 8)
-    splitWeights: [0.92, 1.16, 0.92], // <-- Tỉ lệ rộng từng mảnh (khớp với splitCount; lệch sẽ tự chia đều)
-    // panoramaSplitCount: 6,       // <-- Bỏ comment để ép số mảnh cho ảnh 21:9 (1 đến 8)
-    splitGap: 8,                    // <-- Khe hở giữa các mảnh (px)
-    splitRadius: 18,                // <-- Bo góc mỗi mảnh (px)
-    splitPadY: 10,                  // <-- Lề trên/dưới để lộ bo góc (px)
-    splitGapColor: '#1f0915',       // <-- Màu nền khe hở
 
-    // MẶC ĐỊNH: chạy ngay không cần chỉnh sửa
+    // 2. Số mảnh dọc (1 đến 8, mặc định giữ nguyên 5 mảnh)
+    splitCount: 5,
+
+    // 3. Tỉ lệ ĐỘ RỘNG từng mảnh (khớp với splitCount = 5 số; lệch sẽ tự chia đều)
+    //    Ví dụ [0.9, 1, 1.25, 1, 0.9] sẽ làm mảnh giữa to nhất
+    splitWeights: [1, 1, 1, 1, 1],
+
+    // 4. ★ ĐỘ DÀY TỪNG KHE GIỮA CÁC MẢNH (px) ★
+    //    Với 5 mảnh sẽ có 4 khe giữa chúng (theo thứ tự từ trái sang phải):
+    //    [ khe 1-2 , khe 2-3 , khe 3-4 , khe 4-5 ]
+    splitGaps: [8, 14, 14, 8],
+    splitGap: 8,               // Khe mặc định dự phòng nếu bạn đổi splitCount
+
+    // 5. ★ CHỈNH VỊ TRÍ X VÀ Y CỦA TỪNG MẢNH (px) ★
+    //    - x > 0: đẩy sang PHẢI | x < 0: đẩy sang TRÁI
+    //    - y > 0: đẩy XUỐNG DƯỚI | y < 0: đẩy LÊN TRÊN
+    //    (Trên điện thoại <= 860px web tự thu gọn 50% độ lệch để không tràn màn)
+    splitOffsets: [
+      { x: 0, y: 14 },   // Mảnh 1 (ngoài cùng bên trái)
+      { x: 0, y: -12 },  // Mảnh 2
+      { x: 0, y: 0 },    // Mảnh 3 (chính giữa)
+      { x: 0, y: -12 },  // Mảnh 4
+      { x: 0, y: 14 }    // Mảnh 5 (ngoài cùng bên phải)
+    ],
+
+    // Kiểu dịch chuyển khi chỉnh X/Y ở trên:
+    // - 'strip'  : cả mảnh ảnh cùng trượt theo X/Y (như xếp dải ảnh so le)
+    // - 'window' : chỉ khung bo góc dịch chuyển, đường nét ảnh vẫn khớp nguyên vị trí
+    splitOffsetMode: 'strip',
+
+    // 6. Bo góc, lề trên/dưới/trái/phải và màu nền khe hở
+    splitRadius: 18,           // Bo góc mỗi mảnh (px)
+    splitPadX: 10,             // Lề trái & phải ngoài cùng (px)
+    splitPadY: 22,             // Lề trên & dưới để lộ bo góc khi dịch Y (px)
+    splitGapColor: '#1f0915',  // Màu nền khe hở ('#1f0915' tối nổi tranh | '#fff6fa' hồng kem)
+
+    // 7. ★ KHÓA CỨNG WELCOME & CẤU HÌNH HIỆU ỨNG INTRO KIỂU NETFLIX ★
+    lockWelcomeScroll: true,       // true = khóa cứng Welcome, bắt buộc bấm nút mới cuộn xuống được
+    lockWelcomeOneWay: true,       // true = sau khi bấm Bắt đầu sẽ ẩn hẳn Welcome, không thể cuộn ngược lên (chỉ mở lại khi bấm Quay lại từ đầu)
+    enableNetflixIntro: true,      // true = chạy effect mở màn Netflix trên 5 mảnh ảnh nền (không tiếng, không chữ) | false = cuộn thẳng xuống Chặng 01
+    netflixAccentColor: '#e50914', // Màu đỏ chính (có thể đổi '#ec4899' cho hồng rực)
+
+    // 8. ẢNH NỀN MỞ ĐẦU (khi có ảnh thật, bỏ vào ./images/welcome/)
+    //    - 1 ảnh thường: chia 5 mảnh tĩnh theo cấu hình ở trên (nhấn để xem trọn ảnh)
+    //    - 3 ảnh chứa tên "left", "center", "right": tự bật kéo ngang + mũi tên hai bên
+    //    - 1 ảnh tỉ lệ 21:9 (rộng/cao >= 2.1): tự bật chế độ panorama kéo ngang
     images: [
-      { src: makeWelcomeSplitSvg(), name: 'welcome.svg', caption: 'ᗜˬᗜ' }
+      {
+        src: makeWelcomeSplitSvg(), // Đổi thành './images/welcome/banner.webp'
+        name: 'welcome.svg',
+        caption: WC.imageCaption || 'Ảnh mở đầu hành trình'
+      }
     ]
 
-    // === MẪU TEST 2: 3 bức left - center - right ===
-    // (Khi mở test mẫu này, comment block `images` phía trên)
+    // Mẫu test 3 ảnh left - center - right:
     // images: [
-    //   { src: makeTriptychPanelSvg(2, 'PANEL RIGHT'), name: 'welcome_right.svg', caption: 'Mảnh bên phải' },
-    //   { src: makeTriptychPanelSvg(0, 'PANEL LEFT'), name: 'welcome_left.svg', caption: 'Mảnh bên trái' },
-    //   { src: makeTriptychPanelSvg(1, 'PANEL CENTER'), name: 'welcome_center.svg', caption: 'Mảnh trung tâm' }
+    //   { src: makeTriptychPanelSvg(0, 'PANEL LEFT'), name: 'welcome_left.svg', caption: (WC.triptychCaptions && WC.triptychCaptions[0]) || 'Mảnh trái' },
+    //   { src: makeTriptychPanelSvg(1, 'PANEL CENTER'), name: 'welcome_center.svg', caption: (WC.triptychCaptions && WC.triptychCaptions[1]) || 'Mảnh giữa' },
+    //   { src: makeTriptychPanelSvg(2, 'PANEL RIGHT'), name: 'welcome_right.svg', caption: (WC.triptychCaptions && WC.triptychCaptions[2]) || 'Mảnh phải' }
     // ]
 
-    // === MẪU TEST 3: ảnh toàn cảnh 21:9 ===
-    // (Khi mở test mẫu này, comment block `images` phía trên)
+    // Mẫu test ảnh toàn cảnh 21:9:
     // images: [
-    //   { src: makePanoramaSvg('PANORAMA 21:9'), name: 'welcome_21x9.svg', caption: 'Ảnh toàn cảnh 21:9' }
+    //   { src: makePanoramaSvg('PANORAMA 21:9'), name: 'welcome_21x9.svg', caption: WC.panoramaCaption || 'Ảnh toàn cảnh 21:9' }
     // ]
   };
 
+  // Helper nối chữ từ content.js vào từng chương
+  function chText(id, fallback) {
+    return Object.assign({ label: '', title: '', description: '', quote: '', giantWord: '', audioLabel: '', photoCaptions: [] }, fallback, CH[id] || {});
+  }
+
+  // Danh sách 9 chương — tách riêng folder ảnh: ./images/chuong-01/ ... ./images/chuong-09/
   window.JOURNEY_MILESTONES = [
-    {
-      id: 'm1',
-      stageNumber: '01',
-      label: 'Chặng 01',
-      layout: 'diagonal-split',
-      title: 'Khởi Đầu Hành Trình',
-      description: 'Mọi câu chuyện đều bắt đầu từ một tia lửa nhỏ. Nhân vật đại diện bước ra từ khung cắt chéo pastel đánh dấu ngày cả nhóm chính thức hội tụ.',
-      quote: '“Từng bước nhỏ hôm nay sẽ viết nên ký ức lớn ngày mai.”',
-      characterImage: CHAR_STAGE_01,
-      characterScale: 1,
-      characterOffsetX: '0px',
-      characterOffsetY: '0px'
-    },
-    {
-      id: 'm2',
-      stageNumber: '02',
-      label: 'Chặng 02',
-      layout: 'hero-magazine',
-      giantWord: 'DREAM',
-      title: 'Bản Phác Thảo Giấc Mơ',
-      description: 'Những ý tưởng đầu tiên thành hình, chữ lớn kẹp giữa khung nền và nhân vật tạo chiều sâu như trang bìa tạp chí.',
-      backgroundImage: makeSceneSvg('#ffd6e7', '#f472b6', '#db2777', 'STAGE 02 • MAGICAL SCENE'),
-      characterImage: CHAR_STAGE_02,
-      characterScale: 1
-    },
-    {
-      id: 'm3',
-      stageNumber: '03',
-      label: 'Chặng 03',
-      layout: 'collage',
-      animation: 'anim-slide-left',
-      title: 'Những Mảnh Ghép Đầu Tiên',
-      description: 'Không khung viền gò bó — thỏa sức xếp chồng nhiều tấm ảnh kỷ niệm của cả team lên nền kem chấm bi hồng pastel.',
-      quote: '“Mỗi tấm ảnh là một tiếng cười còn vang mãi.”',
-      photos: [
-        { src: makeCardSvg('#ffe4f0', '#f9a8d4', '🌸', 'Khoảnh khắc #1'), caption: 'Khoảnh khắc hội ngộ đầu tiên' },
-        { src: makeCardSvg('#fce7f3', '#f472b6', '✨', 'Khoảnh khắc #2'), caption: 'Cùng nhau lên ý tưởng' },
-        { src: makeCardSvg('#fff1f2', '#fda4af', '🎀', 'Khoảnh khắc #3'), caption: 'Những chiếc sticker đầu tay' }
-      ]
-    },
-    {
-      id: 'm4',
-      stageNumber: '04',
-      label: 'Chặng 04',
-      layout: 'collage',
-      animation: 'anim-slide-right',
-      title: 'Nhịp Điệu & Hậu Trường',
-      description: 'Những buổi thức khuya chỉnh từng chi tiết nhỏ và chia sẻ các đoạn voice/nhạc kỷ niệm cùng nhau.',
-      quote: '“Có nhạc nền đi cùng, đường dài cũng hóa ngắn.”',
-      photos: [
-        { src: makeCardSvg('#fdf2f8', '#f9a8d4', '🎧', 'Hậu trường vui nhộn'), caption: 'Góc thu âm và chọn nhạc nền' },
-        { src: makeCardSvg('#ffe4e6', '#fb7185', '🌙', 'Đêm chạy deadline'), caption: 'Đêm chạy deadline cùng nhau' }
-      ]
-    },
-    {
-      id: 'm5',
-      stageNumber: '05',
-      label: 'Chặng 05',
-      layout: 'hero-cinema',
-      title: 'Cột Mốc Bứt Phá',
-      description: 'Màn hồng pastel tách mở như khung phim điện ảnh, không gian dịch chuyển mượt mà theo từng chuyển động chuột.',
-      backgroundImage: makeSceneSvg('#fbcfe8', '#be185d', '#831843', 'STAGE 05 • CINEMA MEMORIES')
-    },
-    {
-      id: 'm6',
-      stageNumber: '06',
-      label: 'Chặng 06',
-      layout: 'collage',
-      animation: 'anim-flip-rise',
-      title: 'Sắc Màu Đồng Đội',
-      description: 'Mỗi thành viên góp một mảnh màu riêng để bức tranh chung trở nên rực rỡ và ấm áp hơn bao giờ hết.',
-      quote: '“Đi cùng nhau mới là điều tuyệt vời nhất.”',
-      photos: [
-        { src: makeCardSvg('#fce7f3', '#f472b6', '📸', 'Góc kỷ niệm A'), caption: 'Góc kỷ niệm A' },
-        { src: makeCardSvg('#ffe4f0', '#ec4899', '💌', 'Góc kỷ niệm B'), caption: 'Góc kỷ niệm B' },
-        { src: makeCardSvg('#fff1f2', '#fda4af', '🌷', 'Góc kỷ niệm C'), caption: 'Góc kỷ niệm C' }
-      ]
-    },
-    {
-      id: 'm7',
-      stageNumber: '07',
-      label: 'Chặng 07',
-      layout: 'collage',
-      animation: 'anim-collage-fan',
-      title: 'Vượt Qua Thử Thách',
-      description: 'Từ những lần sửa đi sửa lại cho tới lúc mọi thứ chạy mượt mà trên mọi thiết bị.',
-      quote: '“Không gì làm khó được khi cả team đồng lòng.”',
-      photos: [
-        { src: makeCardSvg('#fdf2f8', '#f9a8d4', '⭐', 'Bức ảnh đáng nhớ'), caption: 'Bức ảnh đáng nhớ' },
-        { src: makeCardSvg('#fce7f3', '#db2777', '🚀', 'Cùng nhau bứt phá'), caption: 'Cùng nhau bứt phá' }
-      ]
-    },
-    {
-      id: 'm8',
-      stageNumber: '08',
-      label: 'Chặng 08',
-      layout: 'hero',
-      title: 'Khoảnh Khắc Tỏa Sáng',
-      description: 'Bức tranh toàn cảnh tràn màn hình lưu giữ dấu ấn rực rỡ nhất trước khi bước vào chặng cuối.',
-      backgroundImage: makeSceneSvg('#ffe4e6', '#ec4899', '#9d174d', 'STAGE 08 • FULLSCREEN ARTWORK')
-    },
-    {
-      id: 'm9',
-      stageNumber: '09',
-      label: 'Chặng 09',
-      layout: 'collage',
-      animation: 'anim-zoom-pop',
-      title: 'Sẵn Sàng Cho Chương Mới',
-      description: 'Khép lại hành trình 9 chặng với thật nhiều yêu thương và mở ra cánh cửa cho những dự án tiếp theo.',
-      quote: '“Hẹn gặp lại ở những chặng đường rực rỡ hơn nữa!”',
-      photos: [
-        { src: makeCardSvg('#ffe4f0', '#f472b6', '🎂', 'Tổng kết chặng 09'), caption: 'Tổng kết chặng 09' },
-        { src: makeCardSvg('#fff1f2', '#ec4899', '💖', 'Sẵn sàng chương mới'), caption: 'Sẵn sàng chương mới' }
-      ]
-    }
+    (function () {
+      const t = chText('m1', { label: 'Chặng 01', title: 'Khởi Đầu Hành Trình' });
+      return {
+        id: 'm1',
+        stageNumber: '01',
+        folder: window.JOURNEY_IMAGE_FOLDERS.m1,
+        layout: 'diagonal-split',
+        label: t.label,
+        title: t.title,
+        description: t.description,
+        quote: t.quote,
+        // Ảnh thật: './images/chuong-01/nhan-vat.png' (PNG nền trong suốt)
+        characterImage: CHAR_STAGE_01,
+        characterScale: 1,
+        characterOffsetX: '0px',
+        characterOffsetY: '0px'
+      };
+    })(),
+    (function () {
+      const t = chText('m2', { label: 'Chặng 02', title: 'Bản Phác Thảo Giấc Mơ', giantWord: 'DREAM' });
+      return {
+        id: 'm2',
+        stageNumber: '02',
+        folder: window.JOURNEY_IMAGE_FOLDERS.m2,
+        layout: 'hero-magazine',
+        label: t.label,
+        giantWord: t.giantWord,
+        title: t.title,
+        description: t.description,
+        quote: t.quote,
+        // Ảnh thật: './images/chuong-02/nen.webp' và './images/chuong-02/nhan-vat.png'
+        backgroundImage: makeSceneSvg('#ffd6e7', '#f472b6', '#db2777', 'STAGE 02 • MAGICAL SCENE'),
+        characterImage: CHAR_STAGE_02,
+        characterScale: 1
+      };
+    })(),
+    (function () {
+      const t = chText('m3', { label: 'Chặng 03', title: 'Những Mảnh Ghép Đầu Tiên' });
+      return {
+        id: 'm3',
+        stageNumber: '03',
+        folder: window.JOURNEY_IMAGE_FOLDERS.m3,
+        layout: 'collage',
+        animation: 'anim-slide-left',
+        label: t.label,
+        title: t.title,
+        description: t.description,
+        quote: t.quote,
+        // Ảnh thật: bỏ vào './images/chuong-03/anh-1.webp', 'anh-2.webp', 'anh-3.webp'
+        photos: [
+          { src: makeCardSvg('#ffe4f0', '#f9a8d4', '🌸', 'chuong-03 / #1'), caption: t.photoCaptions[0] || '' },
+          { src: makeCardSvg('#fce7f3', '#f472b6', '✨', 'chuong-03 / #2'), caption: t.photoCaptions[1] || '' },
+          { src: makeCardSvg('#fff1f2', '#fda4af', '🎀', 'chuong-03 / #3'), caption: t.photoCaptions[2] || '' }
+        ]
+      };
+    })(),
+    (function () {
+      const t = chText('m4', { label: 'Chặng 04', title: 'Nhịp Điệu & Hậu Trường' });
+      return {
+        id: 'm4',
+        stageNumber: '04',
+        folder: window.JOURNEY_IMAGE_FOLDERS.m4,
+        layout: 'collage',
+        animation: 'anim-slide-right',
+        label: t.label,
+        title: t.title,
+        description: t.description,
+        quote: t.quote,
+        audioLabel: t.audioLabel,
+        // Có thể thêm voice / video thật:
+        // audio: './sounds/stage04.mp3',
+        // video: './videos/stage04.mp4',
+        // Ảnh thật: './images/chuong-04/anh-1.webp', 'anh-2.webp'
+        photos: [
+          { src: makeCardSvg('#fdf2f8', '#f9a8d4', '🎧', 'chuong-04 / #1'), caption: t.photoCaptions[0] || '' },
+          { src: makeCardSvg('#ffe4e6', '#fb7185', '🌙', 'chuong-04 / #2'), caption: t.photoCaptions[1] || '' }
+        ]
+      };
+    })(),
+    (function () {
+      const t = chText('m5', { label: 'Chặng 05', title: 'Cột Mốc Bứt Phá' });
+      return {
+        id: 'm5',
+        stageNumber: '05',
+        folder: window.JOURNEY_IMAGE_FOLDERS.m5,
+        layout: 'hero-cinema',
+        label: t.label,
+        title: t.title,
+        description: t.description,
+        quote: t.quote,
+        // Ảnh thật: './images/chuong-05/nen.webp'
+        // Để trống label nền để không đè chữ phía sau tiêu đề chính giữa màn hình
+        backgroundImage: makeSceneSvg('#fbcfe8', '#be185d', '#831843', '')
+      };
+    })(),
+    (function () {
+      const t = chText('m6', { label: 'Chặng 06', title: 'Sắc Màu Đồng Đội' });
+      return {
+        id: 'm6',
+        stageNumber: '06',
+        folder: window.JOURNEY_IMAGE_FOLDERS.m6,
+        layout: 'collage',
+        animation: 'anim-flip-rise',
+        label: t.label,
+        title: t.title,
+        description: t.description,
+        quote: t.quote,
+        // Ảnh thật: './images/chuong-06/anh-1.webp', 'anh-2.webp', 'anh-3.webp'
+        photos: [
+          { src: makeCardSvg('#fce7f3', '#f472b6', '📸', 'chuong-06 / #1'), caption: t.photoCaptions[0] || '' },
+          { src: makeCardSvg('#ffe4f0', '#ec4899', '💌', 'chuong-06 / #2'), caption: t.photoCaptions[1] || '' },
+          { src: makeCardSvg('#fff1f2', '#fda4af', '🌷', 'chuong-06 / #3'), caption: t.photoCaptions[2] || '' }
+        ]
+      };
+    })(),
+    (function () {
+      const t = chText('m7', { label: 'Chặng 07', title: 'Vượt Qua Thử Thách' });
+      return {
+        id: 'm7',
+        stageNumber: '07',
+        folder: window.JOURNEY_IMAGE_FOLDERS.m7,
+        layout: 'collage',
+        animation: 'anim-collage-fan',
+        label: t.label,
+        title: t.title,
+        description: t.description,
+        quote: t.quote,
+        // Ảnh thật: './images/chuong-07/anh-1.webp', 'anh-2.webp'
+        photos: [
+          { src: makeCardSvg('#fdf2f8', '#f9a8d4', '⭐', 'chuong-07 / #1'), caption: t.photoCaptions[0] || '' },
+          { src: makeCardSvg('#fce7f3', '#db2777', '🚀', 'chuong-07 / #2'), caption: t.photoCaptions[1] || '' }
+        ]
+      };
+    })(),
+    (function () {
+      const t = chText('m8', { label: 'Chặng 08', title: 'Khoảnh Khắc Tỏa Sáng' });
+      return {
+        id: 'm8',
+        stageNumber: '08',
+        folder: window.JOURNEY_IMAGE_FOLDERS.m8,
+        layout: 'hero',
+        label: t.label,
+        title: t.title,
+        description: t.description,
+        quote: t.quote,
+        // Ảnh thật: './images/chuong-08/nen.webp'
+        backgroundImage: makeSceneSvg('#ffe4e6', '#ec4899', '#9d174d', 'STAGE 08 • FULLSCREEN ARTWORK')
+      };
+    })(),
+    (function () {
+      const t = chText('m9', { label: 'Chặng 09', title: 'Sẵn Sàng Cho Chương Mới' });
+      return {
+        id: 'm9',
+        stageNumber: '09',
+        folder: window.JOURNEY_IMAGE_FOLDERS.m9,
+        layout: 'collage',
+        animation: 'anim-zoom-pop',
+        label: t.label,
+        title: t.title,
+        description: t.description,
+        quote: t.quote,
+        // Ảnh thật: './images/chuong-09/anh-1.webp', 'anh-2.webp'
+        photos: [
+          { src: makeCardSvg('#ffe4f0', '#f472b6', '🎂', 'chuong-09 / #1'), caption: t.photoCaptions[0] || '' },
+          { src: makeCardSvg('#fff1f2', '#ec4899', '💖', 'chuong-09 / #2'), caption: t.photoCaptions[1] || '' }
+        ]
+      };
+    })()
   ];
 })();

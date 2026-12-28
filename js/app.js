@@ -1,5 +1,5 @@
 // =========================================================================
-// TOAST HELPER + JOURNEY RENDERER, SCROLL CONTROLLER, PARALLAX & LIGHTBOX
+// TOAST HELPER + JOURNEY RENDERER, WELCOME 5 MẢNH, NETFLIX INTRO & LIGHTBOX
 // (js/app.js)
 // =========================================================================
 (function () {
@@ -13,14 +13,23 @@
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => {
       toastEl.classList.remove('is-show');
-    }, durationMs || 3000);
+    }, durationMs || 2800);
   };
 })();
 
 (function () {
+  const C = window.STORY_CONTENT || {};
+  const WC = C.welcome || {};
+  const TLC = C.timeline || {};
+  const LBC = C.lightbox || {};
+  const SBC = C.screenBlocker || {};
+  const FC = C.finale || {};
+
+  const displayCfg = window.JOURNEY_DISPLAY_CONFIG || {};
   const milestones = Array.isArray(window.JOURNEY_MILESTONES) ? window.JOURNEY_MILESTONES : [];
   const container = document.getElementById('journeyContainer');
   const dynamicMount = document.getElementById('dynamicNodesMount');
+  const finaleSection = document.getElementById('node-finale');
   const topBar = document.getElementById('topTimelineBar');
   const trackFillEl = document.getElementById('timelineTrackFill');
   const horizontalNodesEl = document.getElementById('horizontalNodes');
@@ -35,11 +44,12 @@
   const lightboxPrev = document.getElementById('lightboxPrev');
   const lightboxNext = document.getElementById('lightboxNext');
 
-  if (!container || !dynamicMount || !topBar || !trackFillEl || !horizontalNodesEl || !stageBadgeEl) {
-    return;
-  }
+  const screenBlocker = document.getElementById('screenBlocker');
+  const blockerTagEl = document.getElementById('screenBlockerTag');
+  const blockerTitleEl = document.getElementById('screenBlockerTitle');
+  const blockerDescEl = document.getElementById('screenBlockerDesc');
+  const blockerSizeEl = document.getElementById('screenBlockerSizeBadge');
 
-  // Giữ false để animation vẫn chạy bình thường khi máy tắt Visual Effects
   const RESPECT_SYSTEM_REDUCED_MOTION = false;
   const reducedMotionQuery = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)');
   const prefersReducedMotion = () =>
@@ -47,22 +57,28 @@
 
   let screens = [];
   let milestoneEls = [];
+  let nodeCenters = [];
   let currentScreenIdx = 0;
   let glideRafId = null;
   let scrollFxRaf = null;
   let isJumping = false;
   let jumpTargetEl = null;
+  const welcomeCfg = window.JOURNEY_WELCOME_CONFIG || {};
+  const lockWelcomeEnabled = welcomeCfg.lockWelcomeScroll !== false;
+  const lockWelcomeOneWay = welcomeCfg.lockWelcomeOneWay !== false;
+  let isWelcomeLocked = lockWelcomeEnabled;
+  let isWelcomeDismissed = false;
+  let isScreenBlocked = false;
+  let isNetflixIntroPlaying = false;
+  let activeNetflixCleanup = null;
   let activeLightboxItems = [];
   let activeLightboxIdx = 0;
   let lightboxTriggerEl = null;
   let lightboxClearToken = 0;
   let welcomePanApi = null;
+  let resizeObserver = null;
   const ratios = new Map();
   const lastVarValues = new WeakMap();
-
-  function clamp(v, min, max) {
-    return Math.max(min, Math.min(max, v));
-  }
 
   function escapeHtml(str) {
     return String(str == null ? '' : str)
@@ -73,13 +89,195 @@
       .replace(/'/g, '&#39;');
   }
 
+  function clamp(v, min, max) {
+    return Math.max(min, Math.min(max, v));
+  }
+
+  // Ngăn trình duyệt tự khôi phục vị trí cuộn cũ khi F5 làm trượt qua màn Welcome
+  if ('scrollRestoration' in history) {
+    try { history.scrollRestoration = 'manual'; } catch (_err) {}
+  }
+
+  // Khóa / mở khóa cuộn màn Welcome (kèm inert để phím Tab không trượt xuống chặng dưới)
+  function setWelcomeLocked(locked) {
+    const nextLocked = Boolean(locked && lockWelcomeEnabled);
+    isWelcomeLocked = nextLocked;
+    container.classList.toggle('is-welcome-locked', nextLocked);
+
+    [dynamicMount, finaleSection].forEach((el) => {
+      if (!el) return;
+      if (nextLocked) el.setAttribute('inert', '');
+      else el.removeAttribute('inert');
+    });
+
+    if (nextLocked) {
+      container.scrollTop = 0;
+      const introEl = document.getElementById('node-intro');
+      if (introEl) setCssVarIfChanged(introEl, '--welcome-p', '0');
+    }
+  }
+
+  // Kiểm tra và chặn màn hình dọc hoặc cửa sổ quá nhỏ theo JOURNEY_DISPLAY_CONFIG
+  function syncViewportBlocker() {
+    if (!screenBlocker) return;
+    screenBlocker.classList.remove('is-css-auto');
+
+    const vw = window.innerWidth || document.documentElement.clientWidth || 0;
+    const vh = window.innerHeight || document.documentElement.clientHeight || 0;
+    const blockPortrait = displayCfg.blockPortrait !== false;
+    const blockSmall = displayCfg.blockSmallScreen !== false;
+    const minW = Number.isFinite(Number(displayCfg.minWidth)) ? Math.max(0, Number(displayCfg.minWidth)) : 960;
+    const minH = Number.isFinite(Number(displayCfg.minHeight)) ? Math.max(0, Number(displayCfg.minHeight)) : 540;
+
+    const isPortrait = blockPortrait && vh > vw;
+    const isTooSmall = blockSmall && (vw < minW || vh < minH);
+    const shouldBlock = isPortrait || isTooSmall;
+
+    const wasBlocked = isScreenBlocked;
+    isScreenBlocked = shouldBlock;
+
+    document.body.classList.toggle('is-screen-blocked', shouldBlock);
+    screenBlocker.classList.toggle('is-visible', shouldBlock);
+    screenBlocker.classList.toggle('is-portrait-mode', isPortrait);
+    screenBlocker.classList.toggle('is-small-mode', !isPortrait && isTooSmall);
+    screenBlocker.setAttribute('aria-hidden', String(!shouldBlock));
+
+    [container, topBar, bgmBtn, lightboxModal].forEach((el) => {
+      if (!el) return;
+      if (shouldBlock) el.setAttribute('inert', '');
+      else el.removeAttribute('inert');
+    });
+
+    if (shouldBlock) {
+      if (blockerTagEl) {
+        blockerTagEl.textContent = isPortrait
+          ? (SBC.tagPortrait || '📱 XOAY NGANG MÀN HÌNH')
+          : (SBC.tagSmall || '💻 MỞ RỘNG CỬA SỔ');
+      }
+      if (blockerTitleEl) {
+        blockerTitleEl.textContent = isPortrait
+          ? (SBC.titlePortrait || 'Hãy xoay ngang hoặc mở trên máy tính nhé')
+          : (SBC.titleSmall || 'Cửa sổ hiện tại hơi nhỏ');
+      }
+      if (blockerDescEl) {
+        blockerDescEl.textContent = isPortrait
+          ? (SBC.descPortrait || 'Hành trình này được thiết kế cho màn hình ngang rộng để hiển thị trọn vẹn hiệu ứng và bố cục từng chặng.')
+          : (SBC.descSmall || 'Bạn hãy phóng to cửa sổ trình duyệt hoặc mở trên máy tính/laptop để có trải nghiệm đẹp nhất nhé!');
+      }
+      if (blockerSizeEl) {
+        const curPrefix = SBC.currentSizePrefix || 'Hiện tại:';
+        const minPrefix = SBC.minSizePrefix || 'Tối thiểu:';
+        blockerSizeEl.textContent = `${curPrefix} ${vw} × ${vh} px • ${minPrefix} ${minW} × ${minH} px`;
+      }
+
+      if (!wasBlocked) {
+        if (window.JourneyBGM) window.JourneyBGM.pauseAllNodeMedia();
+        if (isNetflixIntroPlaying && activeNetflixCleanup) activeNetflixCleanup();
+        cancelGlide(true);
+      }
+    } else if (wasBlocked) {
+      if (isWelcomeLocked) container.scrollTop = 0;
+      if (welcomePanApi) welcomePanApi.recalc();
+      measureNodeCenters();
+      runScrollFx();
+    }
+  }
+
+  // Ẩn hẳn màn Welcome khỏi luồng cuộn để Chặng 01 trở thành đỉnh trang (scrollTop = 0)
+  function dismissWelcomeHard() {
+    if (!lockWelcomeOneWay || isWelcomeDismissed) return;
+    const introEl = document.getElementById('node-intro');
+    isWelcomeDismissed = true;
+    setWelcomeLocked(false);
+    if (introEl) {
+      introEl.classList.remove('is-active', 'is-intro-launching', 'is-welcome-restoring');
+      introEl.classList.add('is-welcome-dismissed');
+      ratios.set(introEl, 0);
+    }
+  }
+
+  // Mở lại màn Welcome khi bấm "Quay lại từ đầu ↑" từ màn Finale
+  function restoreWelcomeFromReplay() {
+    const introEl = document.getElementById('node-intro');
+    if (!introEl) return;
+    cancelGlide(true);
+    isWelcomeDismissed = false;
+    introEl.classList.remove('is-welcome-dismissed', 'is-intro-launching');
+    introEl.classList.add('is-active', 'is-welcome-restoring');
+
+    container.classList.add('is-gliding');
+    container.scrollTop = 0;
+    void container.offsetHeight;
+    container.classList.remove('is-gliding');
+
+    currentScreenIdx = 0;
+    screens.forEach((s) => {
+      if (s === introEl) {
+        ratios.set(s, 1);
+      } else {
+        ratios.set(s, 0);
+        s.classList.remove('is-active', 'is-synced-enter');
+      }
+    });
+
+    if (window.JourneyBGM) window.JourneyBGM.pauseAllNodeMedia();
+    updateTimelineUI(null, false);
+    setWelcomeLocked(lockWelcomeEnabled);
+    if (welcomePanApi) welcomePanApi.recalc();
+    runScrollFx();
+
+    setTimeout(() => {
+      introEl.classList.remove('is-welcome-restoring');
+    }, 620);
+  }
+
+  // Đổ toàn bộ chữ tĩnh từ content.js vào HTML để người không biết code sửa 1 nơi duy nhất
+  function applyContentTexts() {
+    if (C.pageTitle) document.title = C.pageTitle;
+    if (TLC.ariaLabel && topBar) topBar.setAttribute('aria-label', TLC.ariaLabel);
+    if (TLC.navAria && horizontalNodesEl) horizontalNodesEl.setAttribute('aria-label', TLC.navAria);
+
+    const setOrHide = (id, text) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      if (text === undefined || text === null) return;
+      const val = String(text);
+      el.textContent = val;
+      if (val.trim() === '' && (el.classList.contains('pill-tag') || el.classList.contains('hero-subtext'))) {
+        el.classList.add('is-hidden');
+      } else {
+        el.classList.remove('is-hidden');
+      }
+    };
+
+    setOrHide('introTag', WC.tag);
+    setOrHide('introTitle', WC.title);
+    setOrHide('introSubtitle', WC.subtitle);
+    setOrHide('startJourneyBtn', WC.startButton);
+
+    setOrHide('finaleTag', FC.tag);
+    setOrHide('finaleTitle', FC.title);
+    setOrHide('finaleSubtitle', FC.subtitle);
+    setOrHide('replayJourneyBtn', FC.replayButton);
+
+    const vp = document.getElementById('welcomeBgViewport');
+    const prevBtn = document.getElementById('welcomePanPrev');
+    const nextBtn = document.getElementById('welcomePanNext');
+    if (vp && WC.viewportAria) vp.setAttribute('aria-label', WC.viewportAria);
+    if (prevBtn && WC.prevAria) prevBtn.setAttribute('aria-label', WC.prevAria);
+    if (nextBtn && WC.nextAria) nextBtn.setAttribute('aria-label', WC.nextAria);
+
+    if (lightboxClose && LBC.closeAria) lightboxClose.setAttribute('aria-label', LBC.closeAria);
+    if (lightboxPrev && LBC.prevAria) lightboxPrev.setAttribute('aria-label', LBC.prevAria);
+    if (lightboxNext && LBC.nextAria) lightboxNext.setAttribute('aria-label', LBC.nextAria);
+    if (lightboxImg && LBC.defaultAlt) lightboxImg.alt = LBC.defaultAlt;
+  }
+
   function buildCharStyleVars(m) {
     const vars = [];
     if (m.characterScale !== undefined && m.characterScale !== null && m.characterScale !== '') {
       const numScale = Number(m.characterScale);
-      if (Number.isFinite(numScale) && numScale > 0) {
-        vars.push(`--char-scale:${numScale}`);
-      }
+      if (Number.isFinite(numScale) && numScale > 0) vars.push(`--char-scale:${numScale}`);
     }
     if (m.characterOffsetX !== undefined && m.characterOffsetX !== null && m.characterOffsetX !== '') {
       const valX = typeof m.characterOffsetX === 'number' ? `${m.characterOffsetX}px` : String(m.characterOffsetX);
@@ -114,15 +312,13 @@
         const isVideo = item.type === 'video' || /\.(mp4|webm|ogg)(\?.*)?$/i.test(String(item.src));
         return !isVideo;
       })
-      .map((item) => ({
-        src: item.src,
-        caption: item.caption || m.title || ''
-      }));
+      .map((item) => ({ src: item.src, caption: item.caption || m.title || '' }));
   }
 
-  // Khởi tạo màn hình mở đầu (Full Background + Split Panels + Conditional Pan)
+  /* =========================================================================
+     1. WELCOME 5 MẢNH — HỖ TRỢ CHỈNH X/Y TỪNG MẢNH & ĐỘ DÀY TỪNG KHE
+     ========================================================================= */
   function setupWelcomeHero() {
-    const cfg = window.JOURNEY_WELCOME_CONFIG || {};
     const introSection = document.getElementById('node-intro');
     const viewport = document.getElementById('welcomeBgViewport');
     const track = document.getElementById('welcomeBgTrack');
@@ -131,22 +327,28 @@
     const controlsEl = document.getElementById('welcomeControls');
     const progressEl = document.getElementById('welcomePanProgress');
     const progressThumb = document.getElementById('welcomePanProgressThumb');
-    const tagEl = document.getElementById('welcomeTag');
-    const titleEl = document.getElementById('welcomeTitle');
-    const subtitleEl = document.getElementById('welcomeSubtitle');
+    if (!viewport || !track) return;
 
-    if (tagEl && cfg.tag) tagEl.textContent = cfg.tag;
-    if (titleEl && cfg.title) titleEl.textContent = cfg.title;
-    if (subtitleEl && cfg.subtitle) subtitleEl.textContent = cfg.subtitle;
+    const cfg = window.JOURNEY_WELCOME_CONFIG || {};
+    const rawImages = Array.isArray(cfg.images)
+      ? cfg.images
+          .map((item) => (typeof item === 'string' ? { src: item, name: '', caption: '' } : item))
+          .filter((item) => item && item.src)
+          .map((item) => ({
+            src: String(item.src),
+            name: item.name ? String(item.name) : '',
+            caption: item.caption !== undefined ? String(item.caption) : (WC.imageCaption || '')
+          }))
+      : [];
 
-    if (!introSection || !viewport || !track) return;
-
-    let useSplitPanels = cfg.splitPanels !== false;
+    const PANORAMA_MIN_RATIO = 2.1;
     const MAX_SPLIT_PANELS = 8;
+    const useSplitPanels = cfg.splitPanels !== false;
+    const offsetMode = cfg.splitOffsetMode === 'window' ? 'window' : 'strip';
 
     function clampSplitCount(val) {
       const n = Math.round(Number(val));
-      if (!Number.isFinite(n)) return 3;
+      if (!Number.isFinite(n)) return 5;
       return Math.max(1, Math.min(MAX_SPLIT_PANELS, n));
     }
 
@@ -156,73 +358,73 @@
     const hasExplicitSplitCount = cfg.splitCount !== undefined && cfg.splitCount !== null && cfg.splitCount !== '';
     const defaultSplitCount = hasExplicitSplitCount
       ? clampSplitCount(cfg.splitCount)
-      : (rawWeights.length >= 1 ? clampSplitCount(rawWeights.length) : 3);
+      : (rawWeights.length >= 1 ? clampSplitCount(rawWeights.length) : 5);
 
-    function resolveWeightsForCount(count) {
-      const safeCount = clampSplitCount(count);
-      if (rawWeights.length === safeCount) {
-        return rawWeights;
-      }
-      return Array(safeCount).fill(1);
-    }
+    const staticWeights = rawWeights.length === defaultSplitCount
+      ? rawWeights
+      : Array(defaultSplitCount).fill(1);
 
-    let staticWeights = hasExplicitSplitCount
-      ? resolveWeightsForCount(defaultSplitCount)
-      : (rawWeights.length >= 1 ? rawWeights.slice(0, MAX_SPLIT_PANELS) : Array(defaultSplitCount).fill(1));
-    let activeSplitCount = staticWeights.length;
     const cfgGap = Number.isFinite(Number(cfg.splitGap)) ? Math.max(0, Number(cfg.splitGap)) : 8;
+    const cfgGapsRaw = Array.isArray(cfg.splitGaps)
+      ? cfg.splitGaps.map((g) => (Number.isFinite(Number(g)) ? Math.max(0, Number(g)) : cfgGap))
+      : [];
+    const cfgOffsetsRaw = Array.isArray(cfg.splitOffsets) ? cfg.splitOffsets : [];
     const cfgRadius = Number.isFinite(Number(cfg.splitRadius)) ? Math.max(0, Number(cfg.splitRadius)) : 18;
-    const cfgPadY = Number.isFinite(Number(cfg.splitPadY)) ? Math.max(0, Number(cfg.splitPadY)) : 10;
+    const cfgPadX = Number.isFinite(Number(cfg.splitPadX)) ? Math.max(0, Number(cfg.splitPadX)) : cfgGap;
+    const cfgPadY = Number.isFinite(Number(cfg.splitPadY)) ? Math.max(0, Number(cfg.splitPadY)) : 20;
 
     if (introSection && cfg.splitGapColor) {
       introSection.style.setProperty('--welcome-gutter', String(cfg.splitGapColor));
     }
 
-    const rawImages = Array.isArray(cfg.images)
-      ? cfg.images
-          .map((item) => {
-            if (typeof item === 'string') return { src: item, name: '', caption: cfg.title || 'Ảnh mở đầu' };
-            if (item && item.src) return { src: item.src, name: item.name || '', caption: item.caption || cfg.title || 'Ảnh mở đầu' };
-            return null;
-          })
-          .filter(Boolean)
-      : [];
+    // Lấy mảng độ dày đúng (panelCount - 1) khe giữa các mảnh
+    function resolveGaps(panelCount, scaleFactor) {
+      const gapCount = Math.max(0, panelCount - 1);
+      const out = [];
+      for (let i = 0; i < gapCount; i++) {
+        const baseGap = i < cfgGapsRaw.length ? cfgGapsRaw[i] : cfgGap;
+        out.push(Math.max(0, Math.round(baseGap * scaleFactor)));
+      }
+      return out;
+    }
 
-    const PANORAMA_MIN_RATIO = 2.1;
-
-    function getViewportSize() {
-      return {
-        w: Math.max(1, viewport.clientWidth || window.innerWidth || 1280),
-        h: Math.max(1, viewport.clientHeight || window.innerHeight || 720)
-      };
+    // Lấy tọa độ dịch chuyển { x, y } của từng mảnh
+    function resolveOffsets(panelCount, scaleFactor) {
+      const out = [];
+      for (let i = 0; i < panelCount; i++) {
+        const raw = cfgOffsetsRaw[i] || {};
+        const ox = Number.isFinite(Number(raw.x)) ? Math.round(Number(raw.x) * scaleFactor) : 0;
+        const oy = Number.isFinite(Number(raw.y)) ? Math.round(Number(raw.y) * scaleFactor) : 0;
+        out.push({ x: ox, y: oy });
+      }
+      return out;
     }
 
     function getSplitMetrics(totalW, panelCount) {
       const refW = Math.max(1, viewportW || totalW || window.innerWidth || 1280);
       const isCompact = refW <= 860;
       const safeCount = Math.max(1, panelCount || 1);
-      let gap = isCompact ? Math.min(cfgGap, 6) : cfgGap;
-      const padY = isCompact ? Math.min(cfgPadY, 8) : cfgPadY;
+      const gapScale = isCompact ? (safeCount >= 5 ? 0.55 : 0.72) : 1;
+      const offsetScale = isCompact ? 0.45 : 1;
 
-      // Tự siết nhẹ khe hở & bo góc khi chẻ 6–8 mảnh để ảnh không bị bóp quá hẹp trên màn nhỏ
-      if (isCompact && safeCount >= 6) {
-        gap = Math.min(gap, 4);
-      } else if (!isCompact && safeCount >= 7) {
-        gap = Math.min(gap, 6);
-      }
+      const gaps = resolveGaps(safeCount, gapScale);
+      const offsets = resolveOffsets(safeCount, offsetScale);
+      const padX = isCompact ? Math.min(cfgPadX, 8) : cfgPadX;
+      const padY = isCompact ? Math.min(cfgPadY, 14) : cfgPadY;
 
-      const padX = gap;
-      const approxPaneW = (Math.max(1, totalW) - padX * 2 - gap * Math.max(0, safeCount - 1)) / safeCount;
+      const totalGap = gaps.reduce((acc, g) => acc + g, 0);
+      const approxPaneW = (Math.max(1, totalW) - padX * 2 - totalGap) / safeCount;
       const maxNiceRadius = Math.max(4, Math.floor(approxPaneW * 0.28));
       const baseRadius = isCompact ? Math.min(cfgRadius, 14) : cfgRadius;
       const radius = safeCount >= 2 ? Math.min(baseRadius, maxNiceRadius) : baseRadius;
 
-      return { gap, radius, padX, padY };
+      return { gaps, offsets, radius, padX, padY };
     }
 
-    function computeSplitLayout(totalW, totalH, weights, gap, padX, padY) {
+    function computeSplitLayout(totalW, totalH, weights, gaps, padX, padY) {
       const count = weights.length;
-      const innerW = Math.max(count, Math.round(totalW) - padX * 2 - gap * (count - 1));
+      const totalGap = gaps.reduce((acc, g) => acc + g, 0);
+      const innerW = Math.max(count, Math.round(totalW) - padX * 2 - totalGap);
       const innerH = Math.max(10, Math.round(totalH) - padY * 2);
       const weightSum = weights.reduce((acc, w) => acc + w, 0) || count;
 
@@ -236,16 +438,16 @@
       }
 
       let x = padX;
-      return widths.map((w) => {
+      return widths.map((w, i) => {
         const pane = { left: x, top: padY, width: w, height: innerH };
-        x += w + gap;
+        x += w + (i < gaps.length ? gaps[i] : 0);
         return pane;
       });
     }
 
     function buildSplitStripHtml(src, altText, count) {
       const safeCount = clampSplitCount(count);
-      const staggerStep = safeCount >= 6 ? '0.055s' : '0.08s';
+      const staggerStep = safeCount >= 6 ? '0.055s' : '0.07s';
       const panes = [];
       for (let i = 0; i < safeCount; i++) {
         const enterDir = i % 2 === 0 ? 'from-down' : 'from-up';
@@ -262,28 +464,43 @@
 
     function applySplitStripLayout(stripEl, totalW, totalH, weights) {
       if (!stripEl) return;
-      const { gap, radius, padX, padY } = getSplitMetrics(totalW, weights.length);
+      const { gaps, offsets, radius, padX, padY } = getSplitMetrics(totalW, weights.length);
       viewport.style.setProperty('--split-radius', `${radius}px`);
       const safeW = Math.max(1, Math.round(totalW));
       const safeH = Math.max(1, Math.round(totalH));
       stripEl.style.width = `${safeW}px`;
       stripEl.style.height = `${safeH}px`;
 
-      const panes = computeSplitLayout(safeW, safeH, weights, gap, padX, padY);
+      const maxBleed = offsetMode === 'window'
+        ? offsets.reduce((m, o) => Math.max(m, Math.abs(o.x), Math.abs(o.y)), 0)
+        : 0;
+
+      const panes = computeSplitLayout(safeW, safeH, weights, gaps, padX, padY);
       stripEl.querySelectorAll('.welcome-split-pane').forEach((paneEl, i) => {
         const geom = panes[i];
+        const off = offsets[i] || { x: 0, y: 0 };
         if (!geom) return;
+
         paneEl.style.left = `${geom.left}px`;
         paneEl.style.top = `${geom.top}px`;
         paneEl.style.width = `${geom.width}px`;
         paneEl.style.height = `${geom.height}px`;
+        paneEl.style.setProperty('--ox', `${off.x}px`);
+        paneEl.style.setProperty('--oy', `${off.y}px`);
 
         const img = paneEl.querySelector('img');
         if (img) {
-          img.style.left = `${-geom.left}px`;
-          img.style.top = `${-geom.top}px`;
-          img.style.width = `${safeW}px`;
-          img.style.height = `${safeH}px`;
+          if (offsetMode === 'window') {
+            img.style.left = `${-geom.left - off.x - maxBleed}px`;
+            img.style.top = `${-geom.top - off.y - maxBleed}px`;
+            img.style.width = `${safeW + maxBleed * 2}px`;
+            img.style.height = `${safeH + maxBleed * 2}px`;
+          } else {
+            img.style.left = `${-geom.left}px`;
+            img.style.top = `${-geom.top}px`;
+            img.style.width = `${safeW}px`;
+            img.style.height = `${safeH}px`;
+          }
         }
       });
     }
@@ -293,11 +510,7 @@
       if (/^data:/i.test(String(item.src || ''))) return '';
       const clean = String(item.src || '').split(/[?#]/)[0];
       const last = clean.split('/').pop() || '';
-      try {
-        return decodeURIComponent(last);
-      } catch (_err) {
-        return last;
-      }
+      try { return decodeURIComponent(last); } catch (_err) { return last; }
     }
 
     function detectPanelSlot(fileName) {
@@ -334,13 +547,14 @@
     let isPanEnabled = false;
     let lightboxItems = rawImages.length
       ? rawImages
-      : [{ src: window.JOURNEY_FALLBACK_IMG, caption: cfg.title || 'Ảnh mở đầu' }];
+      : [{ src: window.JOURNEY_FALLBACK_IMG, caption: WC.title || '' }];
     let activePanel = 0;
     let panelRestingX = [0, 0, 0];
     let currentX = 0;
     let minX = 0;
     let maxX = 0;
-    let { w: viewportW, h: viewportH } = getViewportSize();
+    let viewportW = viewport.clientWidth || window.innerWidth;
+    let viewportH = viewport.clientHeight || window.innerHeight;
     let panoramaRatio = 0;
     let panoramaWeights = [];
     let suppressClick = false;
@@ -363,7 +577,6 @@
       if (prevBtn) prevBtn.classList.toggle('is-hidden', !isPanEnabled);
       if (nextBtn) nextBtn.classList.toggle('is-hidden', !isPanEnabled);
       if (progressEl) progressEl.classList.toggle('is-hidden', mode !== 'panorama' || !isPanEnabled);
-
       if (!isPanEnabled) return;
 
       if (mode === 'three-panel') {
@@ -374,7 +587,7 @@
         if (nextBtn) nextBtn.disabled = currentX <= minX + 4;
         if (progressThumb) {
           const span = Math.max(1, maxX - minX);
-          const ratio = clamp((maxX - currentX) / span, 0, 1);
+          const ratio = Math.max(0, Math.min(1, (maxX - currentX) / span));
           const thumbTravel = (100 / 38 - 1) * 100;
           progressThumb.style.transform = `translateX(${(ratio * thumbTravel).toFixed(1)}%)`;
         }
@@ -390,43 +603,48 @@
     function goToPanel(idx, instant) {
       if (mode !== 'three-panel') return;
       activePanel = Math.max(0, Math.min(2, idx));
-      viewportW = getViewportSize().w;
-      const targetX = panelRestingX[activePanel] !== undefined
-        ? panelRestingX[activePanel]
-        : -activePanel * viewportW;
+      viewportW = viewport.clientWidth || window.innerWidth;
+      const targetX = panelRestingX[activePanel] !== undefined ? panelRestingX[activePanel] : -activePanel * viewportW;
       syncThreePanelActiveClasses();
       setTrackX(targetX, Boolean(instant));
       updatePanUI();
     }
 
     function recalcLayout(preserveRatio) {
-      const sz = getViewportSize();
-      viewportW = sz.w;
-      viewportH = sz.h;
+      viewportW = viewport.clientWidth || window.innerWidth;
+      viewportH = viewport.clientHeight || window.innerHeight;
 
       if (mode === 'three-panel') {
         if (useSplitPanels) {
-          const { gap, radius, padY } = getSplitMetrics(viewportW, 3);
+          const { gaps, offsets, radius, padX, padY } = getSplitMetrics(viewportW, 3);
           viewport.style.setProperty('--split-radius', `${radius}px`);
+          const g0 = gaps[0] !== undefined ? gaps[0] : cfgGap;
+          const g1 = gaps[1] !== undefined ? gaps[1] : g0;
           const peek = Math.round(clamp(viewportW * 0.078, 28, 118));
-          const cardW = Math.max(120, Math.round(viewportW - peek * 2 - gap * 2));
+          const cardW = Math.max(120, Math.round(viewportW - peek * 2 - g0 - g1));
           const cardH = Math.max(120, Math.round(viewportH - padY * 2));
-          const padX = gap;
-          const totalTrackW = padX * 2 + cardW * 3 + gap * 2;
+          const totalTrackW = padX * 2 + cardW * 3 + g0 + g1;
 
           track.style.width = `${totalTrackW}px`;
           track.style.padding = `${padY}px ${padX}px`;
-          track.style.gap = `${gap}px`;
+          track.style.columnGap = '0px';
+          track.style.gap = '0px';
 
-          track.querySelectorAll('.welcome-split-card').forEach((card) => {
+          const cards = track.querySelectorAll('.welcome-split-card');
+          cards.forEach((card, i) => {
+            const off = offsets[i] || { x: 0, y: 0 };
             card.style.width = `${cardW}px`;
             card.style.height = `${cardH}px`;
             card.style.flex = `0 0 ${cardW}px`;
+            card.style.marginRight = i === 0 ? `${g0}px` : (i === 1 ? `${g1}px` : '0px');
+            card.style.setProperty('--ox', `${off.x}px`);
+            card.style.setProperty('--oy', `${off.y}px`);
           });
 
+          const centerStartX = padX + cardW + g0;
           panelRestingX = [
             0,
-            Math.round((viewportW - totalTrackW) / 2),
+            Math.round((viewportW - cardW) / 2 - centerStartX),
             Math.round(viewportW - totalTrackW)
           ];
           maxX = panelRestingX[0];
@@ -464,7 +682,7 @@
           minX = -overflow;
           maxX = 0;
           isPanEnabled = true;
-          setTrackX(-overflow * clamp(prevProgress, 0, 1), true);
+          setTrackX(-overflow * Math.max(0, Math.min(1, prevProgress)), true);
         } else {
           minX = 0;
           maxX = 0;
@@ -524,7 +742,7 @@
       const primary = rawImages[0] || {
         src: window.JOURNEY_FALLBACK_IMG,
         name: '',
-        caption: cfg.title || 'Ảnh mở đầu'
+        caption: WC.imageCaption || ''
       };
       mode = 'static';
       isPanEnabled = false;
@@ -553,14 +771,12 @@
           mode = 'panorama';
           panoramaRatio = probeImg.naturalWidth / probeImg.naturalHeight;
           if (useSplitPanels) {
-            const sz = getViewportSize();
-            const estRenderedW = sz.h * panoramaRatio;
-            const hasCustomPanoCount = cfg.panoramaSplitCount !== undefined && cfg.panoramaSplitCount !== null && cfg.panoramaSplitCount !== '';
-            const panoCount = hasCustomPanoCount
+            const estRenderedW = (viewport.clientHeight || window.innerHeight) * panoramaRatio;
+            const hasCustomPano = cfg.panoramaSplitCount !== undefined && cfg.panoramaSplitCount !== null && cfg.panoramaSplitCount !== '';
+            const panoCount = hasCustomPano
               ? clampSplitCount(cfg.panoramaSplitCount)
-              : Math.max(3, Math.min(5, Math.round(estRenderedW / Math.max(1, sz.w * 0.44))));
+              : Math.max(3, Math.min(MAX_SPLIT_PANELS, Math.round(estRenderedW / Math.max(1, (viewport.clientWidth || window.innerWidth) * 0.44))));
             panoramaWeights = Array(panoCount).fill(1);
-            activeSplitCount = panoCount;
             track.className = 'welcome-bg-track mode-panorama mode-panorama-split';
             track.innerHTML = buildSplitStripHtml(primary.src, primary.caption, panoCount);
             recalcLayout(false);
@@ -571,7 +787,6 @@
           }
         } else {
           mode = 'static';
-          activeSplitCount = staticWeights.length;
           recalcLayout(false);
         }
       };
@@ -579,18 +794,13 @@
       if (probeImg) {
         probeImg.addEventListener('load', evaluateSingleRatio);
         probeImg.addEventListener('error', () => renderStaticFallback(primary.caption));
-        if (probeImg.complete && probeImg.naturalWidth > 0) {
-          evaluateSingleRatio();
-        }
+        if (probeImg.complete && probeImg.naturalWidth > 0) evaluateSingleRatio();
       }
-      if (!singleEvaluated) {
-        recalcLayout(false);
-      }
+      if (!singleEvaluated) recalcLayout(false);
     }
 
     function openCurrentWelcomeLightbox(triggerEl) {
-      const startIdx = mode === 'three-panel' ? activePanel : 0;
-      openLightboxWithItems(lightboxItems, startIdx, triggerEl);
+      openLightboxWithItems(lightboxItems, mode === 'three-panel' ? activePanel : 0, triggerEl);
     }
 
     function stepPan(direction) {
@@ -599,8 +809,7 @@
         goToPanel(activePanel + direction, false);
       } else if (mode === 'panorama') {
         const step = Math.max(180, viewportW * 0.55);
-        const target = clamp(currentX - direction * step, minX, maxX);
-        setTrackX(target, false);
+        setTrackX(clamp(currentX - direction * step, minX, maxX), false);
         updatePanUI();
       }
     }
@@ -618,7 +827,7 @@
     let velocityX = 0;
     let gestureAxis = null;
 
-    function onPointerDown(e) {
+    viewport.addEventListener('pointerdown', (e) => {
       if (e.pointerType === 'mouse' && e.button !== 0) return;
       pointerActive = true;
       pointerId = e.pointerId;
@@ -629,9 +838,9 @@
       velocityX = 0;
       startTrackX = currentX;
       gestureAxis = null;
-    }
+    });
 
-    function onPointerMove(e) {
+    viewport.addEventListener('pointermove', (e) => {
       if (!pointerActive || e.pointerId !== pointerId || !isPanEnabled) return;
       const dx = e.clientX - startX;
       const dy = e.clientY - startY;
@@ -657,18 +866,16 @@
       if (e.cancelable) e.preventDefault();
 
       const now = performance.now();
-      const dt = Math.max(1, now - lastTs);
-      velocityX = (e.clientX - lastX) / dt;
+      velocityX = (e.clientX - lastX) / Math.max(1, now - lastTs);
       lastX = e.clientX;
       lastTs = now;
 
       let nextX = startTrackX + dx;
       if (nextX > maxX) nextX = maxX + (nextX - maxX) * 0.22;
       else if (nextX < minX) nextX = minX + (nextX - minX) * 0.22;
-
       setTrackX(nextX, true, true);
       if (mode === 'panorama') updatePanUI();
-    }
+    });
 
     function onPointerEnd(e) {
       if (!pointerActive || e.pointerId !== pointerId) return;
@@ -695,9 +902,7 @@
         else if (dx > threshold || velocityX > 0.45) goToPanel(activePanel - 1, false);
         else goToPanel(activePanel, false);
       } else if (mode === 'panorama') {
-        const momentum = velocityX * 190;
-        const target = clamp(currentX + momentum, minX, maxX);
-        setTrackX(target, false);
+        setTrackX(clamp(currentX + velocityX * 190, minX, maxX), false);
         updatePanUI();
       }
 
@@ -705,8 +910,6 @@
       suppressTimer = setTimeout(() => { suppressClick = false; }, 90);
     }
 
-    viewport.addEventListener('pointerdown', onPointerDown);
-    viewport.addEventListener('pointermove', onPointerMove);
     viewport.addEventListener('pointerup', onPointerEnd);
     viewport.addEventListener('pointercancel', onPointerEnd);
 
@@ -733,14 +936,12 @@
       }
     });
 
-    // Theo dõi cả thay đổi kích thước khung preview iframe (ResizeObserver)
-    if (window.ResizeObserver) {
-      let roRaf = null;
-      const ro = new ResizeObserver(() => {
-        if (roRaf) cancelAnimationFrame(roRaf);
-        roRaf = requestAnimationFrame(() => recalcLayout(true));
+    if (typeof ResizeObserver === 'function') {
+      if (resizeObserver) resizeObserver.disconnect();
+      resizeObserver = new ResizeObserver(() => {
+        if (welcomePanApi) welcomePanApi.recalc();
       });
-      ro.observe(viewport);
+      resizeObserver.observe(viewport);
     }
 
     welcomePanApi = {
@@ -750,21 +951,283 @@
     };
   }
 
+  /* =========================================================================
+     2. INTRO ĐỒNG BỘ 5 MẢNH → CHẶNG 01 (Wordmark cong + TA-DUM + Diagonal Slash)
+     ========================================================================= */
+  function captureWelcomePanels(trackEl) {
+    const vw = Math.max(1, window.innerWidth || document.documentElement.clientWidth || 1280);
+    const vh = Math.max(1, window.innerHeight || document.documentElement.clientHeight || 720);
+    if (!trackEl) return [];
+    const cfg = window.JOURNEY_WELCOME_CONFIG || {};
+    const offsetMode = cfg.splitOffsetMode === 'window' ? 'window' : 'strip';
+
+    let candidates = Array.from(trackEl.querySelectorAll('.welcome-split-pane'));
+    let isContinuous = true;
+    if (!candidates.length) {
+      candidates = Array.from(trackEl.querySelectorAll('.welcome-split-card'));
+      isContinuous = false;
+    }
+    if (!candidates.length) {
+      candidates = Array.from(trackEl.querySelectorAll('.welcome-bg-panel'));
+      isContinuous = true;
+    }
+
+    // Ảnh đơn chưa chia mảnh -> cắt ảo 5 dải dọc đều nhau để giữ nhịp chuyển cảnh đồng bộ
+    if (candidates.length === 1 && !candidates[0].classList.contains('welcome-split-pane')) {
+      const singleImg = candidates[0].querySelector('img');
+      if (singleImg && singleImg.src) {
+        const imgRect = singleImg.getBoundingClientRect();
+        const slices = 5;
+        const sliceW = vw / slices;
+        return Array.from({ length: slices }, (_, i) => {
+          const left = i * sliceW;
+          const width = i === slices - 1 ? vw - left : sliceW;
+          return {
+            src: singleImg.currentSrc || singleImg.src,
+            left,
+            top: 0,
+            width,
+            height: vh,
+            radius: '0px',
+            alignX: 0,
+            alignY: 0,
+            imgLeft: imgRect.left - left,
+            imgTop: imgRect.top,
+            imgWidth: imgRect.width,
+            imgHeight: imgRect.height,
+            originX: vw / 2 - imgRect.left,
+            originY: vh / 2 - imgRect.top,
+            imgAlignX: 0,
+            imgAlignY: 0,
+            isContinuous: true
+          };
+        });
+      }
+    }
+
+    const captured = [];
+    candidates.forEach((el) => {
+      const rect = el.getBoundingClientRect();
+      if (rect.width < 4 || rect.height < 4 || rect.right <= 0 || rect.left >= vw) return;
+      const img = el.querySelector('img');
+      if (!img) return;
+      const imgRect = img.getBoundingClientRect();
+      const computed = getComputedStyle(el);
+      const rawOx = parseFloat(el.style.getPropertyValue('--ox')) || 0;
+      const rawOy = parseFloat(el.style.getPropertyValue('--oy')) || 0;
+
+      captured.push({
+        src: img.currentSrc || img.src,
+        left: rect.left,
+        top: rect.top,
+        width: rect.width,
+        height: rect.height,
+        radius: computed.borderRadius || '0px',
+        alignX: -rawOx,
+        alignY: -rawOy,
+        imgLeft: imgRect.left - rect.left,
+        imgTop: imgRect.top - rect.top,
+        imgWidth: imgRect.width,
+        imgHeight: imgRect.height,
+        // Giữ cùng tâm phóng giữa màn hình để cành hoa vắt qua 4 khe không bị lệch nét
+        originX: isContinuous ? vw / 2 - imgRect.left : imgRect.width / 2,
+        originY: isContinuous ? vh / 2 - imgRect.top : imgRect.height / 2,
+        imgAlignX: isContinuous && offsetMode === 'window' ? rawOx : 0,
+        imgAlignY: isContinuous && offsetMode === 'window' ? rawOy : 0,
+        isContinuous
+      });
+    });
+
+    return captured;
+  }
+
+  function playNetflixIntro(targetScreenEl) {
+    const cfg = window.JOURNEY_WELCOME_CONFIG || {};
+    if (isNetflixIntroPlaying) return;
+    if (
+      cfg.enableNetflixIntro === false ||
+      prefersReducedMotion() ||
+      currentScreenIdx !== 0 ||
+      !targetScreenEl
+    ) {
+      scrollToScreen(targetScreenEl, 0, { dismissWelcomeOnArrive: true });
+      return;
+    }
+
+    isNetflixIntroPlaying = true;
+    cancelGlide(true);
+
+    // Nạp sớm ảnh Chặng 01 để lộ ra sắc nét ngay khi 5 mảnh tách mở
+    targetScreenEl.querySelectorAll('img[loading="lazy"]').forEach((img) => { img.loading = 'eager'; });
+
+    const introEl = document.getElementById('node-intro');
+    const trackEl = document.getElementById('welcomeBgTrack');
+    const panels = captureWelcomePanels(trackEl);
+    const gutterColor = String(cfg.splitGapColor || '#1f0915');
+    const skipText = String(WC.netflixSkipButton || 'Bỏ qua ✕');
+    const accent = String(cfg.netflixAccentColor || '#e50914');
+
+    // Sinh bản sao 5 mảnh thật khớp vị trí từng pixel + độ lệch từ giữa ra 2 bên
+    const centerIdx = (panels.length - 1) / 2;
+    const maxDist = Math.max(1, centerIdx);
+    const colPalette = [accent, '#ec4899', '#ff6b9d', '#db2777', '#fb7185'];
+
+    const panelsHtml = panels.map((p, i) => {
+      const dist = Math.abs(i - centerIdx);
+      const distNorm = dist / maxDist;
+      const exitClass = i % 2 === 0 ? 'nf-exit-up' : 'nf-exit-down';
+      const exitDelay = (dist * 0.068).toFixed(3);
+      const sheenDelay = (dist * 0.055).toFixed(3);
+      // Giữ mảnh giữa sáng rõ, hai bên dịu tối nhẹ tạo chiều sâu điện ảnh
+      const tintOp = (0.14 + distNorm * 0.34).toFixed(2);
+      return `
+        <div
+          class="nf-panel-clone ${exitClass}"
+          style="left:${p.left.toFixed(1)}px;top:${p.top.toFixed(1)}px;width:${p.width.toFixed(1)}px;height:${p.height.toFixed(1)}px;border-radius:${escapeHtml(p.radius)};--align-x:${p.alignX.toFixed(1)}px;--align-y:${p.alignY.toFixed(1)}px;--img-align-x:${p.imgAlignX.toFixed(1)}px;--img-align-y:${p.imgAlignY.toFixed(1)}px;--exit-delay:${exitDelay}s;--sheen-delay:${sheenDelay}s;--tint-op:${tintOp};"
+        >
+          <div class="nf-panel-media">
+            <img src="${escapeHtml(p.src)}" alt="" decoding="sync" draggable="false" style="left:${p.imgLeft.toFixed(2)}px;top:${p.imgTop.toFixed(2)}px;width:${p.imgWidth.toFixed(2)}px;height:${p.imgHeight.toFixed(2)}px;transform-origin:${p.originX.toFixed(2)}px ${p.originY.toFixed(2)}px;" />
+          </div>
+          <div class="nf-panel-tint"></div>
+          <div class="nf-panel-sheen"></div>
+          <div class="nf-panel-edge"></div>
+        </div>
+      `;
+    }).join('');
+
+    // Sinh tia sáng mảnh ngay trong từng khe dọc giữa 5 mảnh + hào quang cột đồng bộ
+    const seamBeams = [];
+    for (let i = 0; i < panels.length - 1; i++) {
+      const rightEdge = panels[i].left + panels[i].width;
+      const nextLeft = panels[i + 1].left;
+      const gapW = Math.max(4, nextLeft - rightEdge);
+      const centerX = (rightEdge + nextLeft) / 2;
+      const seamDist = Math.abs(i + 0.5 - centerIdx);
+      seamBeams.push(
+        `<span class="nf-seam-beam" style="--sx-pos:${centerX.toFixed(1)}px;--sw:${gapW.toFixed(1)}px;--sc:${colPalette[i % colPalette.length]};--sdelay:${(seamDist * 0.055).toFixed(3)}s;"></span>`
+      );
+    }
+
+    const colWashes = panels.map((p, i) => {
+      const dist = Math.abs(i - centerIdx);
+      return `<span class="nf-col-wash" style="--cx:${p.left.toFixed(1)}px;--cw:${p.width.toFixed(1)}px;--cc:${colPalette[i % colPalette.length]};--cdelay:${(dist * 0.068).toFixed(3)}s;"></span>`;
+    });
+
+    const overlay = document.createElement('div');
+    overlay.className = 'netflix-intro-overlay';
+    overlay.style.setProperty('--nf-gutter', gutterColor);
+    overlay.setAttribute('role', 'dialog');
+    overlay.setAttribute('aria-modal', 'true');
+    overlay.setAttribute('aria-label', String(WC.title || 'Chuyển cảnh mở đầu'));
+    overlay.innerHTML = `
+      <div class="nf-gutter-bg" aria-hidden="true"></div>
+      <div class="nf-panels-layer" aria-hidden="true">${panelsHtml}</div>
+      <div class="nf-radial-glow" aria-hidden="true"></div>
+      <div class="nf-spectrum-layer" aria-hidden="true">${seamBeams.join('')}${colWashes.join('')}</div>
+      <div class="nf-diag-slash-wrap" aria-hidden="true">
+        <div class="nf-diag-slash-line"></div>
+      </div>
+      <div class="nf-flash" aria-hidden="true"></div>
+      <button type="button" class="nf-skip-btn">${escapeHtml(skipText)}</button>
+    `;
+
+    // Hạ nhẹ UI trên màn Welcome thật ngay khi lớp bản sao phủ kín
+    if (introEl) introEl.classList.add('is-intro-launching');
+    document.body.appendChild(overlay);
+    void overlay.offsetWidth;
+
+    const blockScroll = (e) => { if (e.cancelable) e.preventDefault(); };
+    container.addEventListener('wheel', blockScroll, { passive: false });
+    container.addEventListener('touchmove', blockScroll, { passive: false });
+
+    const timers = [];
+    let finished = false;
+    let jumpedToTarget = false;
+
+    const commitEnterChapter1BehindOverlay = () => {
+      if (jumpedToTarget) return;
+      jumpedToTarget = true;
+      dismissWelcomeHard();
+      targetScreenEl.classList.remove('is-active');
+      targetScreenEl.classList.add('is-synced-enter');
+      container.classList.add('is-gliding');
+      const targetTop = Math.max(
+        0,
+        container.scrollTop + (targetScreenEl.getBoundingClientRect().top - container.getBoundingClientRect().top)
+      );
+      container.scrollTop = targetTop;
+      void container.offsetHeight;
+      container.classList.remove('is-gliding');
+      currentScreenIdx = screens.indexOf(targetScreenEl);
+      screens.forEach((s) => ratios.set(s, s === targetScreenEl ? 1 : 0));
+      runScrollFx();
+    };
+
+    const finishIntro = () => {
+      if (finished) return;
+      finished = true;
+      timers.forEach((id) => clearTimeout(id));
+      container.removeEventListener('wheel', blockScroll);
+      container.removeEventListener('touchmove', blockScroll);
+      commitEnterChapter1BehindOverlay();
+      targetScreenEl.classList.remove('is-synced-enter');
+      activateScreen(targetScreenEl);
+      if (isWelcomeDismissed) container.scrollTop = 0;
+      runScrollFx();
+      if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
+      isNetflixIntroPlaying = false;
+      activeNetflixCleanup = null;
+    };
+
+    activeNetflixCleanup = () => finishIntro();
+
+    const skipBtn = overlay.querySelector('.nf-skip-btn');
+    if (skipBtn) skipBtn.addEventListener('click', () => finishIntro());
+
+    // Nhịp chuyển cảnh gọn mắt (không tiếng, không chữ): căn thẳng -> zoom & quét sáng -> tách rèm + đường cắt chéo Chặng 01
+    requestAnimationFrame(() => {
+      overlay.classList.add('is-align');
+    });
+    timers.push(setTimeout(() => {
+      commitEnterChapter1BehindOverlay();
+    }, 140));
+    timers.push(setTimeout(() => {
+      overlay.classList.add('is-glow');
+    }, 240));
+    timers.push(setTimeout(() => {
+      overlay.classList.add('is-spectrum', 'is-flash');
+    }, 780));
+    timers.push(setTimeout(() => {
+      overlay.classList.add('is-slash');
+      targetScreenEl.classList.add('is-active');
+    }, 880));
+    timers.push(setTimeout(() => {
+      updateTimelineUI(0, targetScreenEl.dataset.heroMode === 'true');
+    }, 1180));
+    timers.push(setTimeout(() => {
+      overlay.classList.add('is-exiting');
+    }, 1760));
+    timers.push(setTimeout(() => {
+      finishIntro();
+    }, 2120));
+  }
+
+  /* =========================================================================
+     3. LIGHTBOX
+     ========================================================================= */
   function renderLightboxSlide() {
     const item = activeLightboxItems[activeLightboxIdx];
-    if (!item || !lightboxImg) return;
+    if (!item) return;
 
     const total = activeLightboxItems.length;
     const hasMany = total > 1;
-    if (lightboxPrev) lightboxPrev.classList.toggle('is-hidden', !hasMany);
-    if (lightboxNext) lightboxNext.classList.toggle('is-hidden', !hasMany);
-    if (lightboxCounter) {
-      lightboxCounter.classList.toggle('is-hidden', !hasMany);
-      if (hasMany) lightboxCounter.textContent = `${activeLightboxIdx + 1} / ${total}`;
-    }
+    lightboxPrev.classList.toggle('is-hidden', !hasMany);
+    lightboxNext.classList.toggle('is-hidden', !hasMany);
+    lightboxCounter.classList.toggle('is-hidden', !hasMany);
+    if (hasMany) lightboxCounter.textContent = `${activeLightboxIdx + 1} / ${total}`;
 
-    if (lightboxCaption) lightboxCaption.textContent = item.caption || '';
-    lightboxImg.alt = item.caption || 'Xem phóng to';
+    lightboxCaption.textContent = item.caption || '';
+    lightboxImg.alt = item.caption || LBC.defaultAlt || 'Xem phóng to';
 
     const targetSrc = item.src || window.JOURNEY_FALLBACK_IMG;
     if (lightboxImg.getAttribute('src') === targetSrc && lightboxImg.complete) {
@@ -773,9 +1236,7 @@
     }
     lightboxImg.style.opacity = '0.35';
     lightboxImg.src = targetSrc;
-    if (lightboxImg.complete && lightboxImg.naturalWidth > 0) {
-      lightboxImg.style.opacity = '1';
-    }
+    if (lightboxImg.complete && lightboxImg.naturalWidth > 0) lightboxImg.style.opacity = '1';
   }
 
   function stepLightbox(delta) {
@@ -785,13 +1246,13 @@
   }
 
   function closeLightbox() {
-    if (!lightboxModal || !lightboxModal.classList.contains('is-open')) return;
+    if (!lightboxModal.classList.contains('is-open')) return;
     lightboxModal.classList.remove('is-open');
     lightboxModal.setAttribute('aria-hidden', 'true');
 
     const token = ++lightboxClearToken;
     setTimeout(() => {
-      if (token === lightboxClearToken && !lightboxModal.classList.contains('is-open') && lightboxImg) {
+      if (token === lightboxClearToken && !lightboxModal.classList.contains('is-open')) {
         lightboxImg.removeAttribute('src');
         lightboxImg.style.opacity = '1';
       }
@@ -804,22 +1265,24 @@
   }
 
   function openLightboxWithItems(items, startIdx, triggerEl) {
-    if (!lightboxModal || !Array.isArray(items) || !items.length) return;
+    if (!Array.isArray(items) || !items.length) return;
     lightboxClearToken++;
     activeLightboxItems = items;
     activeLightboxIdx = clamp(startIdx, 0, items.length - 1);
     lightboxTriggerEl = triggerEl || null;
-
     renderLightboxSlide();
     lightboxModal.classList.add('is-open');
     lightboxModal.setAttribute('aria-hidden', 'false');
-    if (lightboxClose) lightboxClose.focus({ preventScroll: true });
+    lightboxClose.focus({ preventScroll: true });
   }
 
   function openLightbox(stageIdx, photoIdx, triggerEl) {
     openLightboxWithItems(getPhotosForStage(stageIdx), photoIdx, triggerEl);
   }
 
+  /* =========================================================================
+     4. RENDER 9 CHƯƠNG & TIMELINE
+     ========================================================================= */
   function renderOptionalAudio(m, isHero) {
     if (!m.audio) return '';
     if (isHero) {
@@ -869,6 +1332,7 @@
   function renderMilestoneSection(m, idx) {
     const layout = m.layout || 'collage';
     const charStyle = buildCharStyleVars(m);
+    const openPrefix = LBC.openPhotoPrefix || 'Phóng to ảnh:';
 
     if (layout === 'diagonal-split') {
       return `
@@ -965,7 +1429,7 @@
             class="collage-media-item collage-photo-item"
             data-stage-idx="${idx}"
             data-photo-idx="${pIdx}"
-            aria-label="Phóng to ảnh: ${escapeHtml(caption)}"
+            aria-label="${escapeHtml(openPrefix)} ${escapeHtml(caption)}"
           >
             <img src="${escapeHtml(item.src)}" alt="${escapeHtml(caption)}" loading="lazy" decoding="async" />
             <span class="photo-hover-caption">${escapeHtml(caption)}</span>
@@ -994,12 +1458,19 @@
   }
 
   function renderAll() {
+    applyContentTexts();
     setupWelcomeHero();
     renderTopTimeline();
     dynamicMount.innerHTML = milestones.map((m, idx) => renderMilestoneSection(m, idx)).join('');
     screens = Array.from(container.querySelectorAll('.journey-screen'));
     milestoneEls = Array.from(dynamicMount.querySelectorAll('.journey-screen'));
+    measureNodeCenters();
     attachImageFallbacks();
+  }
+
+  function measureNodeCenters() {
+    const buttons = horizontalNodesEl.querySelectorAll('.h-node-btn');
+    nodeCenters = Array.from(buttons).map((btn) => btn.offsetLeft + btn.offsetWidth / 2);
   }
 
   function setCssVarIfChanged(el, name, nextVal) {
@@ -1013,38 +1484,33 @@
     el.style.setProperty(name, nextVal);
   }
 
-  // GPU scaleX mượt tuyệt đối (không reflow layout)
-  function setTrackFillRatio(ratio, scrub) {
-    const safeRatio = clamp(ratio, 0, 1);
-    trackFillEl.classList.toggle('is-scrubbing', Boolean(scrub));
-    trackFillEl.style.transform = `translateY(-50%) scaleX(${safeRatio.toFixed(4)})`;
-  }
-
   function updateTrackFillSmooth(containerTop, tops) {
-    if (milestoneEls.length < 2) {
-      setTrackFillRatio(0, false);
-      return;
-    }
+    if (nodeCenters.length < 2 || milestoneEls.length < 2) return;
+    if (nodeCenters[0] === 0 && nodeCenters[1] === 0) measureNodeCenters();
+    if (nodeCenters[0] === nodeCenters[1]) return;
 
     const relTops = tops.map((t) => t - containerTop);
     const lastIdx = milestoneEls.length - 1;
     let floatIdx = 0;
 
-    if (relTops[0] >= 0) {
-      floatIdx = 0;
-    } else if (relTops[lastIdx] <= 0) {
-      floatIdx = lastIdx;
-    } else {
+    if (relTops[0] >= 0) floatIdx = 0;
+    else if (relTops[lastIdx] <= 0) floatIdx = lastIdx;
+    else {
       for (let i = 0; i < lastIdx; i++) {
         if (relTops[i] <= 0 && relTops[i + 1] >= 0) {
-          const span = Math.max(1, relTops[i + 1] - relTops[i]);
-          floatIdx = i + clamp(-relTops[i] / span, 0, 1);
+          floatIdx = i + clamp(-relTops[i] / Math.max(1, relTops[i + 1] - relTops[i]), 0, 1);
           break;
         }
       }
     }
 
-    setTrackFillRatio(floatIdx / lastIdx, true);
+    const lo = Math.floor(floatIdx);
+    const hi = Math.min(lastIdx, Math.ceil(floatIdx));
+    const startCenter = nodeCenters[0];
+    const targetCenter = nodeCenters[lo] + (nodeCenters[hi] - nodeCenters[lo]) * (floatIdx - lo);
+    trackFillEl.classList.add('is-scrubbing');
+    trackFillEl.style.left = `${startCenter}px`;
+    trackFillEl.style.width = `${Math.max(0, targetCenter - startCenter).toFixed(1)}px`;
   }
 
   function runScrollFx() {
@@ -1054,7 +1520,6 @@
     const cRect = container.getBoundingClientRect();
     const vh = Math.max(1, cRect.height);
     const reduce = prefersReducedMotion();
-
     const screenTops = screens.map((el) => el.getBoundingClientRect().top);
     const milestoneTops = milestoneEls.map((el) => el.getBoundingClientRect().top);
 
@@ -1064,13 +1529,13 @@
       const p = clamp(rawP, -1.2, 1.2);
 
       if (reduce) {
-        if (el.classList.contains('has-scroll-fx')) el.classList.remove('has-scroll-fx');
+        el.classList.remove('has-scroll-fx');
         continue;
       }
 
       if (el.id === 'node-intro') {
-        const welcomeP = clamp(rawP, -1, 0);
-        setCssVarIfChanged(el, '--welcome-p', welcomeP.toFixed(3));
+        if (isWelcomeDismissed) continue;
+        setCssVarIfChanged(el, '--welcome-p', clamp(rawP, -1, 0).toFixed(3));
       } else if (el.classList.contains('screen-hero-magazine') || el.classList.contains('screen-hero-classic')) {
         setCssVarIfChanged(el, '--p', p.toFixed(3));
       } else if (el.classList.contains('screen-hero-cinema')) {
@@ -1090,9 +1555,24 @@
   }
 
   function scheduleScrollFx() {
-    if (scrollFxRaf === null) {
-      scrollFxRaf = requestAnimationFrame(runScrollFx);
+    if (scrollFxRaf === null) scrollFxRaf = requestAnimationFrame(runScrollFx);
+  }
+
+  function updateTrackFillPosition(activeStageIdx) {
+    measureNodeCenters();
+    if (nodeCenters.length < 2) {
+      trackFillEl.style.width = '0px';
+      return;
     }
+    const startCenter = nodeCenters[0];
+    trackFillEl.classList.remove('is-scrubbing');
+    trackFillEl.style.left = `${startCenter}px`;
+    if (activeStageIdx <= 0) {
+      trackFillEl.style.width = '0px';
+      return;
+    }
+    const activeCenter = nodeCenters[Math.min(activeStageIdx, nodeCenters.length - 1)];
+    trackFillEl.style.width = `${Math.max(0, activeCenter - startCenter)}px`;
   }
 
   function updateTimelineUI(activeStageIdx, isHeroMode) {
@@ -1123,8 +1603,7 @@
       else btn.removeAttribute('aria-current');
     });
 
-    const pct = total > 1 ? activeStageIdx / (total - 1) : 1;
-    setTrackFillRatio(pct, false);
+    updateTrackFillPosition(activeStageIdx);
   }
 
   function activateScreen(el) {
@@ -1132,9 +1611,7 @@
     const nextIdx = screens.indexOf(el);
     if (nextIdx !== -1 && nextIdx !== currentScreenIdx) {
       currentScreenIdx = nextIdx;
-      if (window.JourneyBGM) {
-        window.JourneyBGM.pauseAllNodeMedia();
-      }
+      if (window.JourneyBGM) window.JourneyBGM.pauseAllNodeMedia();
     }
     el.classList.add('is-active');
     if (el.dataset.screenType === 'milestone') {
@@ -1153,9 +1630,7 @@
         bestEl = el;
       }
     });
-    if (bestEl && bestScore >= 0.22) {
-      activateScreen(bestEl);
-    }
+    if (bestEl && bestScore >= 0.25) activateScreen(bestEl);
   }
 
   function cancelGlide(keepJumpState) {
@@ -1189,9 +1664,8 @@
     }
 
     const steps = Math.abs(dist) / Math.max(1, container.clientHeight);
-    const duration = Math.min(880, Math.max(460, 390 + steps * 68));
+    const duration = Math.min(900, Math.max(480, 400 + steps * 70));
     const startTime = performance.now();
-
     container.classList.add('is-gliding');
 
     function frame(now) {
@@ -1200,9 +1674,8 @@
       container.scrollTop = startTop + dist * eased;
       runScrollFx();
 
-      if (t < 1) {
-        glideRafId = requestAnimationFrame(frame);
-      } else {
+      if (t < 1) glideRafId = requestAnimationFrame(frame);
+      else {
         glideRafId = null;
         container.scrollTop = targetTop;
         container.classList.remove('is-gliding');
@@ -1214,21 +1687,20 @@
     glideRafId = requestAnimationFrame(frame);
   }
 
-  function scrollToScreen(screenEl, stageIdxOverride) {
+  function scrollToScreen(screenEl, stageIdxOverride, opts) {
     if (!screenEl) return;
     const targetIdx = screens.indexOf(screenEl);
-    const isSwitchingScreen = targetIdx !== -1 && targetIdx !== currentScreenIdx;
+    const isSwitching = targetIdx !== -1 && targetIdx !== currentScreenIdx;
+    if (targetIdx > 0 || (typeof stageIdxOverride === 'number' && stageIdxOverride >= 0)) {
+      setWelcomeLocked(false);
+    }
     if (targetIdx !== -1) currentScreenIdx = targetIdx;
 
-    screenEl.querySelectorAll('img[loading="lazy"]').forEach((img) => {
-      img.loading = 'eager';
-    });
+    screenEl.querySelectorAll('img[loading="lazy"]').forEach((img) => { img.loading = 'eager'; });
 
     isJumping = true;
     jumpTargetEl = screenEl;
-    if (isSwitchingScreen && window.JourneyBGM) {
-      window.JourneyBGM.pauseAllNodeMedia();
-    }
+    if (isSwitching && window.JourneyBGM) window.JourneyBGM.pauseAllNodeMedia();
 
     if (typeof stageIdxOverride === 'number') {
       updateTimelineUI(stageIdxOverride, screenEl.dataset.heroMode === 'true');
@@ -1241,53 +1713,48 @@
     smoothGlideTo(screenEl, () => {
       isJumping = false;
       jumpTargetEl = null;
+      if (opts && opts.dismissWelcomeOnArrive && lockWelcomeOneWay) {
+        dismissWelcomeHard();
+        container.classList.add('is-gliding');
+        container.scrollTop = 0;
+        void container.offsetHeight;
+        container.classList.remove('is-gliding');
+        currentScreenIdx = screens.indexOf(screenEl);
+        screens.forEach((s) => ratios.set(s, s === screenEl ? 1 : 0));
+      }
       activateScreen(screenEl);
+      if (opts && opts.relockWelcome && targetIdx === 0 && lockWelcomeEnabled) {
+        setWelcomeLocked(true);
+      }
       runScrollFx();
     });
   }
 
-  // Mouse parallax Mốc 05 nội suy lerp mượt như lụa (tự dừng khi tới đích)
   function setupCinemaParallax() {
     if (prefersReducedMotion()) return;
     dynamicMount.querySelectorAll('.screen-hero-cinema').forEach((cinemaEl) => {
       const layer = cinemaEl.querySelector('.cinema-parallax-layer');
       if (!layer) return;
       let rafId = null;
-      let curX = 0;
-      let curY = 0;
       let targetX = 0;
       let targetY = 0;
 
-      const step = () => {
-        curX += (targetX - curX) * 0.12;
-        curY += (targetY - curY) * 0.12;
-        layer.style.transform = `translate3d(${curX.toFixed(2)}px, ${curY.toFixed(2)}px, 0) scale(1.06)`;
-        if (Math.abs(targetX - curX) > 0.1 || Math.abs(targetY - curY) > 0.1) {
-          rafId = requestAnimationFrame(step);
-        } else {
-          curX = targetX;
-          curY = targetY;
-          rafId = null;
-        }
-      };
-
-      const kick = () => {
-        if (rafId === null) rafId = requestAnimationFrame(step);
+      const apply = () => {
+        rafId = null;
+        layer.style.transform = `translate3d(${targetX.toFixed(1)}px, ${targetY.toFixed(1)}px, 0) scale(1.06)`;
       };
 
       cinemaEl.addEventListener('mousemove', (e) => {
         const rect = cinemaEl.getBoundingClientRect();
-        const nx = (e.clientX - rect.left) / Math.max(1, rect.width) - 0.5;
-        const ny = (e.clientY - rect.top) / Math.max(1, rect.height) - 0.5;
-        targetX = -nx * 26;
-        targetY = -ny * 18;
-        kick();
+        targetX = -((e.clientX - rect.left) / Math.max(1, rect.width) - 0.5) * 24;
+        targetY = -((e.clientY - rect.top) / Math.max(1, rect.height) - 0.5) * 18;
+        if (rafId === null) rafId = requestAnimationFrame(apply);
       });
 
       cinemaEl.addEventListener('mouseleave', () => {
         targetX = 0;
         targetY = 0;
-        kick();
+        if (rafId === null) rafId = requestAnimationFrame(apply);
       });
     });
   }
@@ -1304,14 +1771,18 @@
     if (startBtn) {
       startBtn.addEventListener('click', () => {
         const first = milestones[0] && document.getElementById(`node-${milestones[0].id}`);
-        scrollToScreen(first, 0);
+        if (first) playNetflixIntro(first);
       });
     }
 
     const replayBtn = document.getElementById('replayJourneyBtn');
     if (replayBtn) {
       replayBtn.addEventListener('click', () => {
-        scrollToScreen(screens[0], null);
+        if (lockWelcomeOneWay) {
+          restoreWelcomeFromReplay();
+        } else {
+          scrollToScreen(screens[0], null, { relockWelcome: true });
+        }
       });
     }
 
@@ -1319,26 +1790,24 @@
       (entries) => {
         const vh = Math.max(1, container.clientHeight);
         entries.forEach((entry) => {
+          if (entry.target.id === 'node-intro' && isWelcomeDismissed) {
+            ratios.set(entry.target, 0);
+            return;
+          }
           const visibleRatio = entry.intersectionRatio;
           const visibleViewportFrac = entry.intersectionRect ? entry.intersectionRect.height / vh : 0;
           ratios.set(entry.target, Math.max(visibleRatio, visibleViewportFrac));
 
-          if (visibleRatio >= 0.22 || visibleViewportFrac >= 0.32) {
-            if (!isJumping || entry.target === jumpTargetEl) {
-              entry.target.classList.add('is-active');
-            }
+          if (visibleRatio >= 0.32 || visibleViewportFrac >= 0.42) {
+            if (!isJumping || entry.target === jumpTargetEl) entry.target.classList.add('is-active');
           } else if (!entry.isIntersecting && entry.target.id !== 'node-intro') {
             entry.target.classList.remove('is-active');
           }
         });
-
-        if (isJumping) return;
+        if (isJumping || isNetflixIntroPlaying || isWelcomeLocked) return;
         syncActiveFromRatios();
       },
-      {
-        root: container,
-        threshold: [0, 0.01, 0.12, 0.22, 0.35, 0.55, 0.8]
-      }
+      { root: container, threshold: [0, 0.01, 0.15, 0.32, 0.45, 0.6, 0.8] }
     );
 
     screens.forEach((s) => {
@@ -1346,49 +1815,83 @@
       observer.observe(s);
     });
 
-    container.addEventListener('scroll', scheduleScrollFx, { passive: true });
-    container.addEventListener('wheel', () => cancelGlide(false), { passive: true });
-    container.addEventListener('touchstart', () => cancelGlide(false), { passive: true });
+    container.addEventListener('scroll', () => {
+      if (isWelcomeLocked && container.scrollTop !== 0) {
+        container.scrollTop = 0;
+        return;
+      }
+      scheduleScrollFx();
+    }, { passive: true });
+    container.addEventListener('wheel', (e) => {
+      if (isWelcomeLocked) {
+        if (!e.ctrlKey && e.cancelable) e.preventDefault();
+        return;
+      }
+      cancelGlide(false);
+    }, { passive: false });
+    container.addEventListener('touchmove', (e) => {
+      if (isWelcomeLocked && e.cancelable) e.preventDefault();
+    }, { passive: false });
+    container.addEventListener('mousedown', (e) => {
+      if (isWelcomeLocked && e.button === 1) e.preventDefault();
+    });
+    container.addEventListener('touchstart', () => {
+      if (!isWelcomeLocked) cancelGlide(false);
+    }, { passive: true });
 
     let resizeRaf = null;
     window.addEventListener('resize', () => {
+      syncViewportBlocker();
       if (resizeRaf) cancelAnimationFrame(resizeRaf);
       resizeRaf = requestAnimationFrame(() => {
+        if (isWelcomeLocked) container.scrollTop = 0;
+        if (isWelcomeDismissed && currentScreenIdx === 0 && screens.length > 1) {
+          currentScreenIdx = 1;
+        }
         if (welcomePanApi) welcomePanApi.recalc();
+        measureNodeCenters();
         runScrollFx();
+        const active = screens[currentScreenIdx];
+        if (active && active.dataset.screenType === 'milestone') {
+          updateTrackFillPosition(Number(active.dataset.stageIdx));
+        }
       });
     });
 
+    window.addEventListener('orientationchange', () => {
+      setTimeout(syncViewportBlocker, 80);
+    });
+
     window.addEventListener('load', () => {
+      syncViewportBlocker();
+      if (isWelcomeLocked) container.scrollTop = 0;
       if (welcomePanApi) welcomePanApi.recalc();
+      measureNodeCenters();
       runScrollFx();
     });
 
     window.addEventListener('keydown', (e) => {
-      if (lightboxModal && lightboxModal.classList.contains('is-open')) {
-        if (e.key === 'Escape') {
-          closeLightbox();
-        } else if (e.key === 'ArrowLeft') {
-          stepLightbox(-1);
-        } else if (e.key === 'ArrowRight') {
-          stepLightbox(1);
-        } else if (e.key === 'Tab') {
+      if (isScreenBlocked) return;
+
+      if (isNetflixIntroPlaying) {
+        if (e.key === 'Escape' && activeNetflixCleanup) activeNetflixCleanup();
+        return;
+      }
+
+      if (lightboxModal.classList.contains('is-open')) {
+        if (e.key === 'Escape') closeLightbox();
+        else if (e.key === 'ArrowLeft') stepLightbox(-1);
+        else if (e.key === 'ArrowRight') stepLightbox(1);
+        else if (e.key === 'Tab') {
           const focusables = [lightboxClose, lightboxPrev, lightboxNext].filter(
             (el) => el && !el.classList.contains('is-hidden')
           );
           if (!focusables.length) return;
           const first = focusables[0];
           const last = focusables[focusables.length - 1];
-          if (!focusables.includes(document.activeElement)) {
-            e.preventDefault();
-            first.focus();
-          } else if (e.shiftKey && document.activeElement === first) {
-            e.preventDefault();
-            last.focus();
-          } else if (!e.shiftKey && document.activeElement === last) {
-            e.preventDefault();
-            first.focus();
-          }
+          if (!focusables.includes(document.activeElement)) { e.preventDefault(); first.focus(); }
+          else if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+          else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
         }
         return;
       }
@@ -1398,51 +1901,64 @@
         return;
       }
 
+      if (isWelcomeLocked) {
+        if (e.key === 'ArrowLeft' && welcomePanApi && welcomePanApi.canPan()) {
+          e.preventDefault();
+          welcomePanApi.step(-1);
+        } else if (e.key === 'ArrowRight' && welcomePanApi && welcomePanApi.canPan()) {
+          e.preventDefault();
+          welcomePanApi.step(1);
+        } else if (
+          ['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', 'Home', 'End'].includes(e.key) ||
+          (e.key === ' ' && tag !== 'BUTTON' && tag !== 'A' && !(e.target && e.target.id === 'welcomeBgViewport'))
+        ) {
+          e.preventDefault();
+        }
+        return;
+      }
+
+      const minNavIdx = isWelcomeDismissed ? 1 : 0;
       if (e.key === 'ArrowDown' || e.key === 'PageDown') {
         if (currentScreenIdx < screens.length - 1) {
           e.preventDefault();
           scrollToScreen(screens[currentScreenIdx + 1]);
         }
       } else if (e.key === 'ArrowUp' || e.key === 'PageUp') {
-        if (currentScreenIdx > 0) {
+        if (currentScreenIdx > minNavIdx) {
           e.preventDefault();
           scrollToScreen(screens[currentScreenIdx - 1]);
         }
-      } else if (e.key === 'ArrowLeft' && currentScreenIdx === 0 && welcomePanApi && welcomePanApi.canPan()) {
+      } else if (e.key === 'ArrowLeft' && currentScreenIdx === 0 && !isWelcomeDismissed && welcomePanApi && welcomePanApi.canPan()) {
         e.preventDefault();
         welcomePanApi.step(-1);
-      } else if (e.key === 'ArrowRight' && currentScreenIdx === 0 && welcomePanApi && welcomePanApi.canPan()) {
+      } else if (e.key === 'ArrowRight' && currentScreenIdx === 0 && !isWelcomeDismissed && welcomePanApi && welcomePanApi.canPan()) {
         e.preventDefault();
         welcomePanApi.step(1);
       } else if (e.key === 'Home') {
         e.preventDefault();
-        scrollToScreen(screens[0], null);
+        if (isWelcomeDismissed && screens[1]) {
+          scrollToScreen(screens[1], 0);
+        } else {
+          scrollToScreen(screens[0], null, { relockWelcome: true });
+        }
       } else if (e.key === 'End') {
         e.preventDefault();
         scrollToScreen(screens[screens.length - 1], null);
       }
     });
 
-    container.addEventListener(
-      'play',
-      (e) => {
-        if ((e.target.tagName === 'AUDIO' || e.target.tagName === 'VIDEO') && window.JourneyBGM) {
-          window.JourneyBGM.duckFor(e.target);
-        }
-      },
-      true
-    );
+    container.addEventListener('play', (e) => {
+      if ((e.target.tagName === 'AUDIO' || e.target.tagName === 'VIDEO') && window.JourneyBGM) {
+        window.JourneyBGM.duckFor(e.target);
+      }
+    }, true);
 
     ['pause', 'ended'].forEach((evt) => {
-      container.addEventListener(
-        evt,
-        (e) => {
-          if ((e.target.tagName === 'AUDIO' || e.target.tagName === 'VIDEO') && window.JourneyBGM) {
-            window.JourneyBGM.unduckFor(e.target);
-          }
-        },
-        true
-      );
+      container.addEventListener(evt, (e) => {
+        if ((e.target.tagName === 'AUDIO' || e.target.tagName === 'VIDEO') && window.JourneyBGM) {
+          window.JourneyBGM.unduckFor(e.target);
+        }
+      }, true);
     });
 
     dynamicMount.addEventListener('click', (e) => {
@@ -1451,66 +1967,43 @@
       openLightbox(Number(btn.dataset.stageIdx), Number(btn.dataset.photoIdx), btn);
     });
 
-    if (lightboxImg) {
-      lightboxImg.addEventListener('load', () => {
-        lightboxImg.style.opacity = '1';
-      });
-      lightboxImg.addEventListener('error', () => {
-        if (!lightboxModal || !lightboxModal.classList.contains('is-open')) return;
-        if (lightboxImg.getAttribute('src') !== window.JOURNEY_FALLBACK_IMG) {
-          lightboxImg.src = window.JOURNEY_FALLBACK_IMG;
-        }
-        lightboxImg.style.opacity = '1';
-      });
-    }
+    lightboxImg.addEventListener('load', () => { lightboxImg.style.opacity = '1'; });
+    lightboxImg.addEventListener('error', () => {
+      if (!lightboxModal.classList.contains('is-open')) return;
+      if (lightboxImg.getAttribute('src') !== window.JOURNEY_FALLBACK_IMG) {
+        lightboxImg.src = window.JOURNEY_FALLBACK_IMG;
+      }
+      lightboxImg.style.opacity = '1';
+    });
 
-    if (lightboxClose) lightboxClose.addEventListener('click', closeLightbox);
-    if (lightboxPrev) lightboxPrev.addEventListener('click', () => stepLightbox(-1));
-    if (lightboxNext) lightboxNext.addEventListener('click', () => stepLightbox(1));
-    if (lightboxModal) {
-      lightboxModal.addEventListener('click', (e) => {
-        if (e.target === lightboxModal) closeLightbox();
-      });
+    lightboxClose.addEventListener('click', closeLightbox);
+    lightboxPrev.addEventListener('click', () => stepLightbox(-1));
+    lightboxNext.addEventListener('click', () => stepLightbox(1));
+    lightboxModal.addEventListener('click', (e) => { if (e.target === lightboxModal) closeLightbox(); });
 
-      let touchStartX = null;
-      let touchStartY = null;
-      lightboxModal.addEventListener(
-        'touchstart',
-        (e) => {
-          if (e.touches.length === 1) {
-            touchStartX = e.touches[0].clientX;
-            touchStartY = e.touches[0].clientY;
-          }
-        },
-        { passive: true }
-      );
-      lightboxModal.addEventListener(
-        'touchend',
-        (e) => {
-          if (touchStartX === null || touchStartY === null || e.changedTouches.length !== 1) return;
-          const dx = e.changedTouches[0].clientX - touchStartX;
-          const dy = e.changedTouches[0].clientY - touchStartY;
-          touchStartX = null;
-          touchStartY = null;
-          if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.25) {
-            stepLightbox(dx < 0 ? 1 : -1);
-          }
-        },
-        { passive: true }
-      );
-    }
+    let touchStartX = null;
+    let touchStartY = null;
+    lightboxModal.addEventListener('touchstart', (e) => {
+      if (e.touches.length === 1) {
+        touchStartX = e.touches[0].clientX;
+        touchStartY = e.touches[0].clientY;
+      }
+    }, { passive: true });
+    lightboxModal.addEventListener('touchend', (e) => {
+      if (touchStartX === null || touchStartY === null || e.changedTouches.length !== 1) return;
+      const dx = e.changedTouches[0].clientX - touchStartX;
+      const dy = e.changedTouches[0].clientY - touchStartY;
+      touchStartX = null;
+      touchStartY = null;
+      if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.25) stepLightbox(dx < 0 ? 1 : -1);
+    }, { passive: true });
 
     setupCinemaParallax();
     runScrollFx();
   }
 
-  try {
-    renderAll();
-    bindEvents();
-  } catch (err) {
-    console.error('Journey init error:', err);
-    if (window.showJourneyToast) {
-      window.showJourneyToast('Có lỗi khi khởi tạo trang — vui lòng mở Console (F12) để kiểm tra.');
-    }
-  }
+  renderAll();
+  setWelcomeLocked(lockWelcomeEnabled);
+  bindEvents();
+  syncViewportBlocker();
 })();
