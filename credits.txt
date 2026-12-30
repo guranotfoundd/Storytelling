@@ -1,36 +1,37 @@
-# =========================================================================
-# FILE CREDIT MÀN HÌNH KẾT (credits.txt)
-# - Mọi dòng bắt đầu bằng dấu # là ghi chú (sẽ bị ẩn khi chạy web)
-# - Mặc định toàn bộ nội dung được căn GIỮA (có thể ghi [ALIGN: left|center|right] ở dòng đầu)
-# - Cú pháp tùy chọn (không bắt buộc — gõ chữ bình thường vẫn tự căn giữa đẹp mắt):
-#     === Tiêu đề lớn ===
-#     [SECTION] Tên mục nhỏ
-#     Vai trò | Tên người / Nhóm
-#     > Câu trích dẫn in nghiêng
-#     ---  (đường gạch ngang trang trí)
-# =========================================================================
+# Hướng dẫn viết file credits.txt:
+# - Dòng bắt đầu bằng # là ghi chú (sẽ không hiện lên web)
+# - [ALIGN: center] | left | right   (mặc định là center)
+# - === Tiêu đề lớn ===
+# - [TÊN MỤC]
+# - Vai trò | Tên người thực hiện
+# - > Câu trích dẫn
+# - ---  (đường gạch ngang trang trí)
+
 [ALIGN: center]
 
-=== Hành Trình Của Chúng Ta ===
-> “Từng khoảnh khắc nhỏ ghép lại thành một ký ức thật đẹp.”
+=== CREDITS ===
+> “Trang web có sự tham gia của các thành viên gồm”
 
 ---
 
-[SECTION] Ý tưởng & Kịch bản
-Thiết kế hành trình | Team Kỷ Niệm
-Nội dung & Câu chuyện | Tất cả thành viên
+[Ý TƯỞNG & KỊCH BẢN]
+Idea và thiết kế | Chihiro a.k.a Sói
+Kịch bản | Peanut ,Harold
 
-[SECTION] Hình ảnh & Âm thanh
-Khoảnh khắc & Nhiếp ảnh | Album chung của cả nhóm
-Âm thanh & Nhạc nền | Pastel Music Box
+[HÌNH ẢNH & ÂM THANH]
+Artist tận tâm của nhóm | Meap OvO :3
+Thu thập ảnh | vẫn là Sói XD
 
-[SECTION] Lời cảm ơn đặc biệt
-Gửi tới | Những người đã luôn ở bên
-Đồng hành từ | Chặng 01 đến Chặng 09
+[ĐÚT LÓT & ĂN HỐI LỘ]
+Đút lót | Shiro Yuki a.k.a Cáo Hôi Lông
+Ăn (Uống) hối lộ | Meap OvO
+
+[CÁC NHÂN SỰ KHÁC]
+Công ty TNHH "Một Mình Code" | GuraNotFound a.k.a Mụp Không Thấy ᗜˬᗜ
+"Culi xách nước bổ cam" của nhóm :v | Shiro Yuki a.k.a Cống hôi lao :Đ
+
 
 ---
 
-Cảm ơn bạn đã dành thời gian
-xem trọn vẹn hành trình này từ đầu đến cuối.
+XD
 
-Hẹn gặp lại ở những chặng đường rực rỡ hơn nữa!

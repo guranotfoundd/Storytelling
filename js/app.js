@@ -1,2410 +1,2338 @@
-// =========================================================================
-// TOAST HELPER + JOURNEY RENDERER, WELCOME 5 MẢNH, NETFLIX INTRO & LIGHTBOX
-// (js/app.js)
-// =========================================================================
-(function () {
-  const toastEl = document.getElementById('toastNotice');
-  let toastTimer = null;
-
-  window.showJourneyToast = function (message, durationMs) {
-    if (!toastEl) return;
-    toastEl.textContent = message;
-    toastEl.classList.add('is-show');
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => {
-      toastEl.classList.remove('is-show');
-    }, durationMs || 2800);
-  };
-})();
-
-(function () {
-  const C = window.STORY_CONTENT || {};
-  const WC = C.welcome || {};
-  const TLC = C.timeline || {};
-  const LBC = C.lightbox || {};
-  const SBC = C.screenBlocker || {};
-  const FC = C.finale || {};
-
-  const displayCfg = window.JOURNEY_DISPLAY_CONFIG || {};
-  const milestones = Array.isArray(window.JOURNEY_MILESTONES) ? window.JOURNEY_MILESTONES : [];
-  const container = document.getElementById('journeyContainer');
-  const dynamicMount = document.getElementById('dynamicNodesMount');
-  const finaleSection = document.getElementById('node-finale');
-  const finaleBgImg = document.getElementById('finaleBgImg');
-  const finaleIntroStage = document.getElementById('finaleIntroStage');
-  const finaleCreditsStage = document.getElementById('finaleCreditsStage');
-  const finaleCreditsViewport = document.getElementById('finaleCreditsViewport');
-  const finaleCreditsRoll = document.getElementById('finaleCreditsRoll');
-  const finaleCreditsHint = document.getElementById('finaleCreditsHint');
-  const finaleEndStage = document.getElementById('finaleEndStage');
-  const finaleButtonsRow = document.getElementById('finaleButtonsRow');
-  const finaleSkipBtn = document.getElementById('finaleSkipBtn');
-  const topBar = document.getElementById('topTimelineBar');
-  const trackFillEl = document.getElementById('timelineTrackFill');
-  const horizontalNodesEl = document.getElementById('horizontalNodes');
-  const stageBadgeEl = document.getElementById('stageBadgePill');
-  const bgmBtn = document.getElementById('bgmToggleBtn');
-
-  const lightboxModal = document.getElementById('lightboxModal');
-  const lightboxImg = document.getElementById('lightboxImg');
-  const lightboxCaption = document.getElementById('lightboxCaption');
-  const lightboxCounter = document.getElementById('lightboxCounter');
-  const lightboxClose = document.getElementById('lightboxClose');
-  const lightboxPrev = document.getElementById('lightboxPrev');
-  const lightboxNext = document.getElementById('lightboxNext');
-
-  const screenBlocker = document.getElementById('screenBlocker');
-  const blockerTagEl = document.getElementById('screenBlockerTag');
-  const blockerTitleEl = document.getElementById('screenBlockerTitle');
-  const blockerDescEl = document.getElementById('screenBlockerDesc');
-  const blockerSizeEl = document.getElementById('screenBlockerSizeBadge');
-
-  const RESPECT_SYSTEM_REDUCED_MOTION = false;
-  const reducedMotionQuery = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)');
-  const prefersReducedMotion = () =>
-    RESPECT_SYSTEM_REDUCED_MOTION && Boolean(reducedMotionQuery && reducedMotionQuery.matches);
-
-  let screens = [];
-  let milestoneEls = [];
-  let nodeCenters = [];
-  let currentScreenIdx = 0;
-  let glideRafId = null;
-  let scrollFxRaf = null;
-  let isJumping = false;
-  let jumpTargetEl = null;
-  const welcomeCfg = window.JOURNEY_WELCOME_CONFIG || {};
-  const finaleCfg = window.JOURNEY_FINALE_CONFIG || {};
-  const lockWelcomeEnabled = welcomeCfg.lockWelcomeScroll !== false;
-  const lockWelcomeOneWay = welcomeCfg.lockWelcomeOneWay !== false;
-  let isWelcomeLocked = lockWelcomeEnabled;
-  let isWelcomeDismissed = false;
-  let isScreenBlocked = false;
-  let isNetflixIntroPlaying = false;
-  let activeNetflixCleanup = null;
-  let activeLightboxItems = [];
-  let activeLightboxIdx = 0;
-  let lightboxTriggerEl = null;
-  let lightboxClearToken = 0;
-  let welcomePanApi = null;
-  let resizeObserver = null;
-  let finaleState = 'idle'; // 'idle' | 'intro' | 'credits' | 'end'
-  let finaleIntroTimer = null;
-  let finaleCreditDelayTimer = null;
-  let finaleCreditFallbackTimer = null;
-  let finaleCreditAnim = null;
-  let finaleHasBg = false;
-  let creditsRawText = '';
-  let creditsLoadPromise = null;
-  let creditsResolvedAlign = 'center';
-  const ratios = new Map();
-  const lastVarValues = new WeakMap();
-
-  function escapeHtml(str) {
-    return String(str == null ? '' : str)
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&#39;');
-  }
-
-  function clamp(v, min, max) {
-    return Math.max(min, Math.min(max, v));
-  }
-
-  function isSafeHref(raw) {
-    const val = String(raw || '').trim();
-    if (!val) return false;
-    return /^(https?:\/\/|mailto:|#|\.?\/)/i.test(val);
-  }
-
-  // Khóa / mở khóa cuộn màn Welcome (kèm inert để phím Tab không trượt xuống chặng dưới)
-  function setWelcomeLocked(locked) {
-    const nextLocked = Boolean(locked && lockWelcomeEnabled);
-    isWelcomeLocked = nextLocked;
-    container.classList.toggle('is-welcome-locked', nextLocked);
-
-    [dynamicMount, finaleSection].forEach((el) => {
-      if (!el) return;
-      if (nextLocked) el.setAttribute('inert', '');
-      else el.removeAttribute('inert');
-    });
-
-    if (nextLocked) {
-      container.scrollTop = 0;
-      const introEl = document.getElementById('node-intro');
-      if (introEl) setCssVarIfChanged(introEl, '--welcome-p', '0');
-    }
-  }
-
-  // Kiểm tra và chặn màn hình dọc hoặc cửa sổ quá nhỏ theo JOURNEY_DISPLAY_CONFIG
-  function syncViewportBlocker() {
-    if (!screenBlocker) return;
-    screenBlocker.classList.remove('is-css-auto');
-
-    const vw = window.innerWidth || document.documentElement.clientWidth || 0;
-    const vh = window.innerHeight || document.documentElement.clientHeight || 0;
-    const blockPortrait = displayCfg.blockPortrait !== false;
-    const blockSmall = displayCfg.blockSmallScreen !== false;
-    const minW = Number.isFinite(Number(displayCfg.minWidth)) ? Math.max(0, Number(displayCfg.minWidth)) : 960;
-    const minH = Number.isFinite(Number(displayCfg.minHeight)) ? Math.max(0, Number(displayCfg.minHeight)) : 540;
-
-    const isPortrait = blockPortrait && vh > vw;
-    const isTooSmall = blockSmall && (vw < minW || vh < minH);
-    const shouldBlock = isPortrait || isTooSmall;
-
-    const wasBlocked = isScreenBlocked;
-    isScreenBlocked = shouldBlock;
-
-    document.body.classList.toggle('is-screen-blocked', shouldBlock);
-    screenBlocker.classList.toggle('is-visible', shouldBlock);
-    screenBlocker.classList.toggle('is-portrait-mode', isPortrait);
-    screenBlocker.classList.toggle('is-small-mode', !isPortrait && isTooSmall);
-    screenBlocker.setAttribute('aria-hidden', String(!shouldBlock));
-
-    [container, topBar, bgmBtn, lightboxModal].forEach((el) => {
-      if (!el) return;
-      if (shouldBlock) el.setAttribute('inert', '');
-      else el.removeAttribute('inert');
-    });
-
-    if (shouldBlock) {
-      if (blockerTagEl) {
-        blockerTagEl.textContent = isPortrait
-          ? (SBC.tagPortrait || '📱 XOAY NGANG MÀN HÌNH')
-          : (SBC.tagSmall || '💻 MỞ RỘNG CỬA SỔ');
-      }
-      if (blockerTitleEl) {
-        blockerTitleEl.textContent = isPortrait
-          ? (SBC.titlePortrait || 'Hãy xoay ngang hoặc mở trên máy tính nhé')
-          : (SBC.titleSmall || 'Cửa sổ hiện tại hơi nhỏ');
-      }
-      if (blockerDescEl) {
-        blockerDescEl.textContent = isPortrait
-          ? (SBC.descPortrait || 'Hành trình này được thiết kế cho màn hình ngang rộng để hiển thị trọn vẹn hiệu ứng và bố cục từng chặng.')
-          : (SBC.descSmall || 'Bạn hãy phóng to cửa sổ trình duyệt hoặc mở trên máy tính/laptop để có trải nghiệm đẹp nhất nhé!');
-      }
-      if (blockerSizeEl) {
-        const curPrefix = SBC.currentSizePrefix || 'Hiện tại:';
-        const minPrefix = SBC.minSizePrefix || 'Tối thiểu:';
-        blockerSizeEl.textContent = `${curPrefix} ${vw} × ${vh} px • ${minPrefix} ${minW} × ${minH} px`;
-      }
-
-      if (!wasBlocked) {
-        if (window.JourneyBGM) window.JourneyBGM.pauseAllNodeMedia();
-        if (isNetflixIntroPlaying && activeNetflixCleanup) activeNetflixCleanup();
-        if (finaleState === 'intro' || finaleState === 'credits') resetFinaleSequence();
-        cancelGlide(true);
-      }
-    } else if (wasBlocked) {
-      if (isWelcomeLocked) container.scrollTop = 0;
-      if (welcomePanApi) welcomePanApi.recalc();
-      measureNodeCenters();
-      runScrollFx();
-      if (finaleSection && finaleSection.classList.contains('is-active') && finaleState === 'idle') {
-        startFinaleSequence();
-      }
-    }
-  }
-
-  // Ẩn hẳn màn Welcome khỏi luồng cuộn để Chặng 01 trở thành đỉnh trang (scrollTop = 0)
-  function dismissWelcomeHard() {
-    if (!lockWelcomeOneWay || isWelcomeDismissed) return;
-    const introEl = document.getElementById('node-intro');
-    isWelcomeDismissed = true;
-    setWelcomeLocked(false);
-    if (introEl) {
-      introEl.classList.remove('is-active', 'is-intro-launching', 'is-welcome-restoring');
-      introEl.classList.add('is-welcome-dismissed');
-      ratios.set(introEl, 0);
-    }
-  }
-
-  // Mở lại màn Welcome khi bấm "Quay lại từ đầu ↑" từ màn Finale
-  function restoreWelcomeFromReplay() {
-    const introEl = document.getElementById('node-intro');
-    if (!introEl) return;
-    cancelGlide(true);
-    resetFinaleSequence();
-    isWelcomeDismissed = false;
-    introEl.classList.remove('is-welcome-dismissed', 'is-intro-launching');
-    introEl.classList.add('is-active', 'is-welcome-restoring');
-
-    container.classList.add('is-gliding');
-    container.scrollTop = 0;
-    void container.offsetHeight;
-    container.classList.remove('is-gliding');
-
-    currentScreenIdx = 0;
-    screens.forEach((s) => {
-      if (s === introEl) {
-        ratios.set(s, 1);
-      } else {
-        ratios.set(s, 0);
-        s.classList.remove('is-active', 'is-synced-enter');
-      }
-    });
-
-    if (window.JourneyBGM) window.JourneyBGM.pauseAllNodeMedia();
-    updateTimelineUI(null, false);
-    setWelcomeLocked(lockWelcomeEnabled);
-    if (welcomePanApi) welcomePanApi.recalc();
-    runScrollFx();
-
-    setTimeout(() => {
-      introEl.classList.remove('is-welcome-restoring');
-    }, 620);
-  }
-
-  // Đổ toàn bộ chữ tĩnh từ content.js vào HTML để người không biết code sửa 1 nơi duy nhất
-  function applyContentTexts() {
-    if (C.pageTitle) document.title = C.pageTitle;
-    if (TLC.ariaLabel && topBar) topBar.setAttribute('aria-label', TLC.ariaLabel);
-    if (TLC.navAria && horizontalNodesEl) horizontalNodesEl.setAttribute('aria-label', TLC.navAria);
-
-    const setOrHide = (id, text) => {
-      const el = document.getElementById(id);
-      if (!el) return;
-      if (text === undefined || text === null) return;
-      const val = String(text);
-      el.textContent = val;
-      if (val.trim() === '' && (el.classList.contains('pill-tag') || el.classList.contains('hero-subtext'))) {
-        el.classList.add('is-hidden');
-      } else {
-        el.classList.remove('is-hidden');
-      }
-    };
-
-    setOrHide('introTag', WC.tag);
-    setOrHide('introTitle', WC.title);
-    setOrHide('introSubtitle', WC.subtitle);
-    setOrHide('startJourneyBtn', WC.startButton);
-
-    setOrHide('finaleTag', FC.tag);
-    setOrHide('finaleTitle', FC.title);
-    setOrHide('finaleSubtitle', FC.subtitle);
-    setOrHide('finaleEndTag', FC.endTag);
-    setOrHide('finaleEndTitle', FC.endTitle);
-    setOrHide('finaleEndSubtitle', FC.endSubtitle);
-    if (finaleCreditsHint && FC.creditsHoldHint) {
-      finaleCreditsHint.textContent = String(FC.creditsHoldHint);
-    }
-    renderFinaleButtons();
-
-    const vp = document.getElementById('welcomeBgViewport');
-    const prevBtn = document.getElementById('welcomePanPrev');
-    const nextBtn = document.getElementById('welcomePanNext');
-    if (vp && WC.viewportAria) vp.setAttribute('aria-label', WC.viewportAria);
-    if (prevBtn && WC.prevAria) prevBtn.setAttribute('aria-label', WC.prevAria);
-    if (nextBtn && WC.nextAria) nextBtn.setAttribute('aria-label', WC.nextAria);
-
-    if (lightboxClose && LBC.closeAria) lightboxClose.setAttribute('aria-label', LBC.closeAria);
-    if (lightboxPrev && LBC.prevAria) lightboxPrev.setAttribute('aria-label', LBC.prevAria);
-    if (lightboxNext && LBC.nextAria) lightboxNext.setAttribute('aria-label', LBC.nextAria);
-    if (lightboxImg && LBC.defaultAlt) lightboxImg.alt = LBC.defaultAlt;
-  }
-
-  function buildCharStyleVars(m) {
-    const vars = [];
-    if (m.characterScale !== undefined && m.characterScale !== null && m.characterScale !== '') {
-      const numScale = Number(m.characterScale);
-      if (Number.isFinite(numScale) && numScale > 0) vars.push(`--char-scale:${numScale}`);
-    }
-    if (m.characterOffsetX !== undefined && m.characterOffsetX !== null && m.characterOffsetX !== '') {
-      const valX = typeof m.characterOffsetX === 'number' ? `${m.characterOffsetX}px` : String(m.characterOffsetX);
-      vars.push(`--char-x:${valX}`);
-    }
-    if (m.characterOffsetY !== undefined && m.characterOffsetY !== null && m.characterOffsetY !== '') {
-      const valY = typeof m.characterOffsetY === 'number' ? `${m.characterOffsetY}px` : String(m.characterOffsetY);
-      vars.push(`--char-y:${valY}`);
-    }
-    return vars.length ? ` style="${escapeHtml(vars.join(';'))}"` : '';
-  }
-
-  function attachImageFallbacks() {
-    if (!window.JOURNEY_FALLBACK_IMG) return;
-    container.querySelectorAll('img').forEach((img) => {
-      if (img.dataset.welcomeManaged === '1' || img.dataset.fallbackBound === '1') return;
-      img.dataset.fallbackBound = '1';
-      img.addEventListener('error', () => {
-        if (img.dataset.fallbackApplied === '1') return;
-        img.dataset.fallbackApplied = '1';
-        img.src = window.JOURNEY_FALLBACK_IMG;
-      });
-    });
-  }
-
-  function getPhotosForStage(stageIdx) {
-    const m = milestones[stageIdx];
-    if (!m || !Array.isArray(m.photos)) return [];
-    return m.photos
-      .filter((item) => {
-        if (!item || !item.src) return false;
-        const isVideo = item.type === 'video' || /\.(mp4|webm|ogg)(\?.*)?$/i.test(String(item.src));
-        return !isVideo;
-      })
-      .map((item) => ({ src: item.src, caption: item.caption || m.title || '' }));
-  }
-
-  /* =========================================================================
-     1. WELCOME 5 MẢNH — HỖ TRỢ CHỈNH X/Y TỪNG MẢNH & ĐỘ DÀY TỪNG KHE
-     ========================================================================= */
-  function setupWelcomeHero() {
-    const introSection = document.getElementById('node-intro');
-    const viewport = document.getElementById('welcomeBgViewport');
-    const track = document.getElementById('welcomeBgTrack');
-    const prevBtn = document.getElementById('welcomePanPrev');
-    const nextBtn = document.getElementById('welcomePanNext');
-    const controlsEl = document.getElementById('welcomeControls');
-    const progressEl = document.getElementById('welcomePanProgress');
-    const progressThumb = document.getElementById('welcomePanProgressThumb');
-    if (!viewport || !track) return;
-
-    const cfg = window.JOURNEY_WELCOME_CONFIG || {};
-    const rawImages = Array.isArray(cfg.images)
-      ? cfg.images
-          .map((item) => (typeof item === 'string' ? { src: item, name: '', caption: '' } : item))
-          .filter((item) => item && item.src)
-          .map((item) => ({
-            src: String(item.src),
-            name: item.name ? String(item.name) : '',
-            caption: item.caption !== undefined ? String(item.caption) : (WC.imageCaption || '')
-          }))
-      : [];
-
-    const PANORAMA_MIN_RATIO = 2.1;
-    const MAX_SPLIT_PANELS = 8;
-    const useSplitPanels = cfg.splitPanels !== false;
-    const offsetMode = cfg.splitOffsetMode === 'window' ? 'window' : 'strip';
-
-    function clampSplitCount(val) {
-      const n = Math.round(Number(val));
-      if (!Number.isFinite(n)) return 5;
-      return Math.max(1, Math.min(MAX_SPLIT_PANELS, n));
-    }
-
-    const rawWeights = Array.isArray(cfg.splitWeights)
-      ? cfg.splitWeights.map(Number).filter((w) => Number.isFinite(w) && w > 0)
-      : [];
-    const hasExplicitSplitCount = cfg.splitCount !== undefined && cfg.splitCount !== null && cfg.splitCount !== '';
-    const defaultSplitCount = hasExplicitSplitCount
-      ? clampSplitCount(cfg.splitCount)
-      : (rawWeights.length >= 1 ? clampSplitCount(rawWeights.length) : 5);
-
-    const staticWeights = rawWeights.length === defaultSplitCount
-      ? rawWeights
-      : Array(defaultSplitCount).fill(1);
-
-    const cfgGap = Number.isFinite(Number(cfg.splitGap)) ? Math.max(0, Number(cfg.splitGap)) : 8;
-    const cfgGapsRaw = Array.isArray(cfg.splitGaps)
-      ? cfg.splitGaps.map((g) => (Number.isFinite(Number(g)) ? Math.max(0, Number(g)) : cfgGap))
-      : [];
-    const cfgOffsetsRaw = Array.isArray(cfg.splitOffsets) ? cfg.splitOffsets : [];
-    const cfgRadius = Number.isFinite(Number(cfg.splitRadius)) ? Math.max(0, Number(cfg.splitRadius)) : 18;
-    const cfgPadX = Number.isFinite(Number(cfg.splitPadX)) ? Math.max(0, Number(cfg.splitPadX)) : cfgGap;
-    const cfgPadY = Number.isFinite(Number(cfg.splitPadY)) ? Math.max(0, Number(cfg.splitPadY)) : 20;
-
-    if (introSection && cfg.splitGapColor) {
-      introSection.style.setProperty('--welcome-gutter', String(cfg.splitGapColor));
-    }
-
-    // Lấy mảng độ dày đúng (panelCount - 1) khe giữa các mảnh
-    function resolveGaps(panelCount, scaleFactor) {
-      const gapCount = Math.max(0, panelCount - 1);
-      const out = [];
-      for (let i = 0; i < gapCount; i++) {
-        const baseGap = i < cfgGapsRaw.length ? cfgGapsRaw[i] : cfgGap;
-        out.push(Math.max(0, Math.round(baseGap * scaleFactor)));
-      }
-      return out;
-    }
-
-    // Lấy tọa độ dịch chuyển { x, y } của từng mảnh
-    function resolveOffsets(panelCount, scaleFactor) {
-      const out = [];
-      for (let i = 0; i < panelCount; i++) {
-        const raw = cfgOffsetsRaw[i] || {};
-        const ox = Number.isFinite(Number(raw.x)) ? Math.round(Number(raw.x) * scaleFactor) : 0;
-        const oy = Number.isFinite(Number(raw.y)) ? Math.round(Number(raw.y) * scaleFactor) : 0;
-        out.push({ x: ox, y: oy });
-      }
-      return out;
-    }
-
-    function getSplitMetrics(totalW, panelCount) {
-      const refW = Math.max(1, viewportW || totalW || window.innerWidth || 1280);
-      const isCompact = refW <= 860;
-      const safeCount = Math.max(1, panelCount || 1);
-      const gapScale = isCompact ? (safeCount >= 5 ? 0.55 : 0.72) : 1;
-      const offsetScale = isCompact ? 0.45 : 1;
-
-      const gaps = resolveGaps(safeCount, gapScale);
-      const offsets = resolveOffsets(safeCount, offsetScale);
-      const padX = isCompact ? Math.min(cfgPadX, 8) : cfgPadX;
-      const padY = isCompact ? Math.min(cfgPadY, 14) : cfgPadY;
-
-      const totalGap = gaps.reduce((acc, g) => acc + g, 0);
-      const approxPaneW = (Math.max(1, totalW) - padX * 2 - totalGap) / safeCount;
-      const maxNiceRadius = Math.max(4, Math.floor(approxPaneW * 0.28));
-      const baseRadius = isCompact ? Math.min(cfgRadius, 14) : cfgRadius;
-      const radius = safeCount >= 2 ? Math.min(baseRadius, maxNiceRadius) : baseRadius;
-
-      return { gaps, offsets, radius, padX, padY };
-    }
-
-    function computeSplitLayout(totalW, totalH, weights, gaps, padX, padY) {
-      const count = weights.length;
-      const totalGap = gaps.reduce((acc, g) => acc + g, 0);
-      const innerW = Math.max(count, Math.round(totalW) - padX * 2 - totalGap);
-      const innerH = Math.max(10, Math.round(totalH) - padY * 2);
-      const weightSum = weights.reduce((acc, w) => acc + w, 0) || count;
-
-      const widths = weights.map((w) => Math.max(1, Math.floor((innerW * w) / weightSum)));
-      let rem = innerW - widths.reduce((acc, w) => acc + w, 0);
-      let cursorIdx = 0;
-      while (rem > 0) {
-        widths[cursorIdx % count] += 1;
-        rem--;
-        cursorIdx++;
-      }
-
-      let x = padX;
-      return widths.map((w, i) => {
-        const pane = { left: x, top: padY, width: w, height: innerH };
-        x += w + (i < gaps.length ? gaps[i] : 0);
-        return pane;
-      });
-    }
-
-    function buildSplitStripHtml(src, altText, count) {
-      const safeCount = clampSplitCount(count);
-      const staggerStep = safeCount >= 6 ? '0.055s' : '0.07s';
-      const panes = [];
-      for (let i = 0; i < safeCount; i++) {
-        const enterDir = i % 2 === 0 ? 'from-down' : 'from-up';
-        const imgAlt = i === 0 ? altText : '';
-        const ariaHidden = i === 0 ? '' : ' aria-hidden="true"';
-        panes.push(`
-          <div class="welcome-split-pane ${enterDir}" data-split-idx="${i}" style="--split-i:${i};">
-            <img src="${escapeHtml(src)}" alt="${escapeHtml(imgAlt)}"${ariaHidden} data-welcome-managed="1" loading="eager" decoding="async" draggable="false" />
-          </div>
-        `);
-      }
-      return `<div class="welcome-split-strip" style="--split-step:${staggerStep};">${panes.join('')}</div>`;
-    }
-
-    function applySplitStripLayout(stripEl, totalW, totalH, weights) {
-      if (!stripEl) return;
-      const { gaps, offsets, radius, padX, padY } = getSplitMetrics(totalW, weights.length);
-      viewport.style.setProperty('--split-radius', `${radius}px`);
-      const safeW = Math.max(1, Math.round(totalW));
-      const safeH = Math.max(1, Math.round(totalH));
-      stripEl.style.width = `${safeW}px`;
-      stripEl.style.height = `${safeH}px`;
-
-      const maxBleed = offsetMode === 'window'
-        ? offsets.reduce((m, o) => Math.max(m, Math.abs(o.x), Math.abs(o.y)), 0)
-        : 0;
-
-      const panes = computeSplitLayout(safeW, safeH, weights, gaps, padX, padY);
-      stripEl.querySelectorAll('.welcome-split-pane').forEach((paneEl, i) => {
-        const geom = panes[i];
-        const off = offsets[i] || { x: 0, y: 0 };
-        if (!geom) return;
-
-        paneEl.style.left = `${geom.left}px`;
-        paneEl.style.top = `${geom.top}px`;
-        paneEl.style.width = `${geom.width}px`;
-        paneEl.style.height = `${geom.height}px`;
-        paneEl.style.setProperty('--ox', `${off.x}px`);
-        paneEl.style.setProperty('--oy', `${off.y}px`);
-
-        const img = paneEl.querySelector('img');
-        if (img) {
-          if (offsetMode === 'window') {
-            img.style.left = `${-geom.left - off.x - maxBleed}px`;
-            img.style.top = `${-geom.top - off.y - maxBleed}px`;
-            img.style.width = `${safeW + maxBleed * 2}px`;
-            img.style.height = `${safeH + maxBleed * 2}px`;
-          } else {
-            img.style.left = `${-geom.left}px`;
-            img.style.top = `${-geom.top}px`;
-            img.style.width = `${safeW}px`;
-            img.style.height = `${safeH}px`;
-          }
-        }
-      });
-    }
-
-    function extractFileName(item) {
-      if (item.name) return String(item.name);
-      if (/^data:/i.test(String(item.src || ''))) return '';
-      const clean = String(item.src || '').split(/[?#]/)[0];
-      const last = clean.split('/').pop() || '';
-      try { return decodeURIComponent(last); } catch (_err) { return last; }
-    }
-
-    function detectPanelSlot(fileName) {
-      const base = String(fileName || '').replace(/\.[^.]+$/, '').toLowerCase();
-      const hasLeft = /(^|[^a-z0-9])left([^a-z0-9]|$)/.test(base);
-      const hasCenter = /(^|[^a-z0-9])(center|centre|mid|middle)([^a-z0-9]|$)/.test(base);
-      const hasRight = /(^|[^a-z0-9])right([^a-z0-9]|$)/.test(base);
-      if (Number(hasLeft) + Number(hasCenter) + Number(hasRight) !== 1) return null;
-      if (hasLeft) return 'left';
-      if (hasCenter) return 'center';
-      return 'right';
-    }
-
-    function getOrderedThreePanels(list) {
-      if (list.length !== 3) return null;
-      const slots = { left: null, center: null, right: null };
-      for (const item of list) {
-        const slot = detectPanelSlot(extractFileName(item));
-        if (!slot || slots[slot]) return null;
-        slots[slot] = item;
-      }
-      if (slots.left && slots.center && slots.right) {
-        return [slots.left, slots.center, slots.right];
-      }
-      return null;
-    }
-
-    function isUltrawide21x9(imgEl) {
-      if (!imgEl || !imgEl.naturalWidth || !imgEl.naturalHeight) return false;
-      return imgEl.naturalWidth / imgEl.naturalHeight >= PANORAMA_MIN_RATIO;
-    }
-
-    let mode = 'static';
-    let isPanEnabled = false;
-    let lightboxItems = rawImages.length
-      ? rawImages
-      : [{ src: window.JOURNEY_FALLBACK_IMG, caption: WC.title || '' }];
-    let activePanel = 0;
-    let panelRestingX = [0, 0, 0];
-    let currentX = 0;
-    let minX = 0;
-    let maxX = 0;
-    let viewportW = viewport.clientWidth || window.innerWidth;
-    let viewportH = viewport.clientHeight || window.innerHeight;
-    let panoramaRatio = 0;
-    let panoramaWeights = [];
-    let suppressClick = false;
-    let suppressTimer = null;
-
-    function setTrackX(x, instant, keepInstant) {
-      if (instant) track.classList.add('is-instant');
-      else track.classList.remove('is-instant');
-      currentX = x;
-      track.style.transform = `translate3d(${x.toFixed(1)}px, 0, 0)`;
-      if (instant && !keepInstant) {
-        void track.offsetWidth;
-        track.classList.remove('is-instant');
-      }
-    }
-
-    function updatePanUI() {
-      viewport.classList.toggle('is-pannable', isPanEnabled);
-      if (controlsEl) controlsEl.classList.toggle('is-hidden', mode !== 'panorama' || !isPanEnabled);
-      if (prevBtn) prevBtn.classList.toggle('is-hidden', !isPanEnabled);
-      if (nextBtn) nextBtn.classList.toggle('is-hidden', !isPanEnabled);
-      if (progressEl) progressEl.classList.toggle('is-hidden', mode !== 'panorama' || !isPanEnabled);
-      if (!isPanEnabled) return;
-
-      if (mode === 'three-panel') {
-        if (prevBtn) prevBtn.disabled = activePanel <= 0;
-        if (nextBtn) nextBtn.disabled = activePanel >= 2;
-      } else if (mode === 'panorama') {
-        if (prevBtn) prevBtn.disabled = currentX >= maxX - 4;
-        if (nextBtn) nextBtn.disabled = currentX <= minX + 4;
-        if (progressThumb) {
-          const span = Math.max(1, maxX - minX);
-          const ratio = Math.max(0, Math.min(1, (maxX - currentX) / span));
-          const thumbTravel = (100 / 38 - 1) * 100;
-          progressThumb.style.transform = `translateX(${(ratio * thumbTravel).toFixed(1)}%)`;
-        }
-      }
-    }
-
-    function syncThreePanelActiveClasses() {
-      track.querySelectorAll('.welcome-split-card').forEach((card, i) => {
-        card.classList.toggle('is-center-card', i === activePanel);
-      });
-    }
-
-    function goToPanel(idx, instant) {
-      if (mode !== 'three-panel') return;
-      activePanel = Math.max(0, Math.min(2, idx));
-      viewportW = viewport.clientWidth || window.innerWidth;
-      const targetX = panelRestingX[activePanel] !== undefined ? panelRestingX[activePanel] : -activePanel * viewportW;
-      syncThreePanelActiveClasses();
-      setTrackX(targetX, Boolean(instant));
-      updatePanUI();
-    }
-
-    function recalcLayout(preserveRatio) {
-      viewportW = viewport.clientWidth || window.innerWidth;
-      viewportH = viewport.clientHeight || window.innerHeight;
-
-      if (mode === 'three-panel') {
-        if (useSplitPanels) {
-          const { gaps, offsets, radius, padX, padY } = getSplitMetrics(viewportW, 3);
-          viewport.style.setProperty('--split-radius', `${radius}px`);
-          const g0 = gaps[0] !== undefined ? gaps[0] : cfgGap;
-          const g1 = gaps[1] !== undefined ? gaps[1] : g0;
-          const peek = Math.round(clamp(viewportW * 0.078, 28, 118));
-          const cardW = Math.max(120, Math.round(viewportW - peek * 2 - g0 - g1));
-          const cardH = Math.max(120, Math.round(viewportH - padY * 2));
-          const totalTrackW = padX * 2 + cardW * 3 + g0 + g1;
-
-          track.style.width = `${totalTrackW}px`;
-          track.style.padding = `${padY}px ${padX}px`;
-          track.style.columnGap = '0px';
-          track.style.gap = '0px';
-
-          const cards = track.querySelectorAll('.welcome-split-card');
-          cards.forEach((card, i) => {
-            const off = offsets[i] || { x: 0, y: 0 };
-            card.style.width = `${cardW}px`;
-            card.style.height = `${cardH}px`;
-            card.style.flex = `0 0 ${cardW}px`;
-            card.style.marginRight = i === 0 ? `${g0}px` : (i === 1 ? `${g1}px` : '0px');
-            card.style.setProperty('--ox', `${off.x}px`);
-            card.style.setProperty('--oy', `${off.y}px`);
-          });
-
-          const centerStartX = padX + cardW + g0;
-          panelRestingX = [
-            0,
-            Math.round((viewportW - cardW) / 2 - centerStartX),
-            Math.round(viewportW - totalTrackW)
-          ];
-          maxX = panelRestingX[0];
-          minX = panelRestingX[2];
-        } else {
-          track.style.width = '';
-          track.style.padding = '';
-          track.style.gap = '';
-          panelRestingX = [0, -viewportW, -2 * viewportW];
-          maxX = 0;
-          minX = -2 * viewportW;
-        }
-        isPanEnabled = true;
-        syncThreePanelActiveClasses();
-        setTrackX(panelRestingX[activePanel], true);
-      } else if (mode === 'panorama') {
-        track.style.width = '';
-        track.style.padding = '';
-        track.style.gap = '';
-        const stripEl = track.querySelector('.welcome-split-strip');
-        let renderedW = viewportW;
-
-        if (useSplitPanels && stripEl && panoramaRatio > 0) {
-          renderedW = Math.max(viewportW, Math.round(viewportH * panoramaRatio));
-          applySplitStripLayout(stripEl, renderedW, viewportH, panoramaWeights);
-        } else {
-          const panoImg = track.querySelector('.welcome-panorama-img');
-          renderedW = panoImg ? panoImg.getBoundingClientRect().width : viewportW;
-        }
-
-        const overflow = Math.max(0, renderedW - viewportW);
-        if (overflow > 4) {
-          const oldSpan = maxX - minX;
-          const prevProgress = preserveRatio && oldSpan > 0 ? (maxX - currentX) / oldSpan : 0.5;
-          minX = -overflow;
-          maxX = 0;
-          isPanEnabled = true;
-          setTrackX(-overflow * Math.max(0, Math.min(1, prevProgress)), true);
-        } else {
-          minX = 0;
-          maxX = 0;
-          isPanEnabled = false;
-          setTrackX(0, true);
-        }
-      } else {
-        track.style.width = '';
-        track.style.padding = '';
-        track.style.gap = '';
-        const stripEl = track.querySelector('.welcome-split-strip');
-        if (useSplitPanels && stripEl) {
-          applySplitStripLayout(stripEl, viewportW, viewportH, staticWeights);
-        }
-        minX = 0;
-        maxX = 0;
-        isPanEnabled = false;
-        setTrackX(0, true);
-      }
-      updatePanUI();
-    }
-
-    function renderStaticFallback(caption) {
-      mode = 'static';
-      isPanEnabled = false;
-      track.className = 'welcome-bg-track mode-static';
-      track.innerHTML = `
-        <div class="welcome-bg-panel">
-          <img src="${escapeHtml(window.JOURNEY_FALLBACK_IMG)}" alt="${escapeHtml(caption)}" data-welcome-managed="1" data-fallback-applied="1" loading="eager" decoding="async" draggable="false" />
-        </div>
-      `;
-      recalcLayout(false);
-    }
-
-    const orderedThree = getOrderedThreePanels(rawImages);
-    if (orderedThree) {
-      mode = 'three-panel';
-      isPanEnabled = true;
-      lightboxItems = orderedThree;
-      activePanel = 1;
-
-      track.className = useSplitPanels
-        ? 'welcome-bg-track mode-three-panel mode-three-panel-split'
-        : 'welcome-bg-track mode-three-panel';
-      track.innerHTML = orderedThree
-        .map((item, idx) => {
-          const itemClass = useSplitPanels ? 'welcome-split-card' : 'welcome-bg-panel';
-          return `
-            <div class="${itemClass}" data-panel-idx="${idx}" style="--split-i:${idx};">
-              <img src="${escapeHtml(item.src)}" alt="${escapeHtml(item.caption)}" loading="eager" decoding="async" draggable="false" />
-            </div>`;
-        })
-        .join('');
-
-      recalcLayout(false);
-    } else {
-      const primary = rawImages[0] || {
-        src: window.JOURNEY_FALLBACK_IMG,
-        name: '',
-        caption: WC.imageCaption || ''
+    (function () {
+      const toastEl = document.getElementById('toastNotice');
+      let toastTimer = null;
+
+      window.showJourneyToast = function (message, durationMs) {
+        if (!toastEl) return;
+        toastEl.textContent = message;
+        toastEl.classList.add('is-show');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
+          toastEl.classList.remove('is-show');
+        }, durationMs || 2800);
       };
-      mode = 'static';
-      isPanEnabled = false;
-      lightboxItems = rawImages.length ? rawImages : [primary];
-
-      if (useSplitPanels) {
-        track.className = 'welcome-bg-track mode-static-split';
-        track.innerHTML = buildSplitStripHtml(primary.src, primary.caption, staticWeights.length);
-      } else {
-        track.className = 'welcome-bg-track mode-static';
-        track.innerHTML = `
-          <div class="welcome-bg-panel">
-            <img id="welcomeSingleImg" src="${escapeHtml(primary.src)}" alt="${escapeHtml(primary.caption)}" data-welcome-managed="1" loading="eager" decoding="async" draggable="false" />
-          </div>
-        `;
-      }
-
-      const probeImg = track.querySelector('img');
-      let singleEvaluated = false;
-
-      const evaluateSingleRatio = () => {
-        if (singleEvaluated || !probeImg) return;
-        singleEvaluated = true;
-
-        if (isUltrawide21x9(probeImg)) {
-          mode = 'panorama';
-          panoramaRatio = probeImg.naturalWidth / probeImg.naturalHeight;
-          if (useSplitPanels) {
-            const estRenderedW = (viewport.clientHeight || window.innerHeight) * panoramaRatio;
-            const hasCustomPano = cfg.panoramaSplitCount !== undefined && cfg.panoramaSplitCount !== null && cfg.panoramaSplitCount !== '';
-            const panoCount = hasCustomPano
-              ? clampSplitCount(cfg.panoramaSplitCount)
-              : Math.max(3, Math.min(MAX_SPLIT_PANELS, Math.round(estRenderedW / Math.max(1, (viewport.clientWidth || window.innerWidth) * 0.44))));
-            panoramaWeights = Array(panoCount).fill(1);
-            track.className = 'welcome-bg-track mode-panorama mode-panorama-split';
-            track.innerHTML = buildSplitStripHtml(primary.src, primary.caption, panoCount);
-            recalcLayout(false);
-          } else {
-            track.className = 'welcome-bg-track mode-panorama';
-            probeImg.className = 'welcome-panorama-img';
-            requestAnimationFrame(() => recalcLayout(false));
-          }
-        } else {
-          mode = 'static';
-          recalcLayout(false);
-        }
-      };
-
-      if (probeImg) {
-        probeImg.addEventListener('load', evaluateSingleRatio);
-        probeImg.addEventListener('error', () => renderStaticFallback(primary.caption));
-        if (probeImg.complete && probeImg.naturalWidth > 0) evaluateSingleRatio();
-      }
-      if (!singleEvaluated) recalcLayout(false);
-    }
-
-    function openCurrentWelcomeLightbox(triggerEl) {
-      openLightboxWithItems(lightboxItems, mode === 'three-panel' ? activePanel : 0, triggerEl);
-    }
-
-    function stepPan(direction) {
-      if (!isPanEnabled) return;
-      if (mode === 'three-panel') {
-        goToPanel(activePanel + direction, false);
-      } else if (mode === 'panorama') {
-        const step = Math.max(180, viewportW * 0.55);
-        setTrackX(clamp(currentX - direction * step, minX, maxX), false);
-        updatePanUI();
-      }
-    }
-
-    if (prevBtn) prevBtn.addEventListener('click', () => stepPan(-1));
-    if (nextBtn) nextBtn.addEventListener('click', () => stepPan(1));
-
-    let pointerActive = false;
-    let pointerId = null;
-    let startX = 0;
-    let startY = 0;
-    let startTrackX = 0;
-    let lastX = 0;
-    let lastTs = 0;
-    let velocityX = 0;
-    let gestureAxis = null;
-
-    viewport.addEventListener('pointerdown', (e) => {
-      if (e.pointerType === 'mouse' && e.button !== 0) return;
-      pointerActive = true;
-      pointerId = e.pointerId;
-      startX = e.clientX;
-      startY = e.clientY;
-      lastX = e.clientX;
-      lastTs = performance.now();
-      velocityX = 0;
-      startTrackX = currentX;
-      gestureAxis = null;
-    });
-
-    viewport.addEventListener('pointermove', (e) => {
-      if (!pointerActive || e.pointerId !== pointerId || !isPanEnabled) return;
-      const dx = e.clientX - startX;
-      const dy = e.clientY - startY;
-
-      if (gestureAxis === null && Math.hypot(dx, dy) > 6) {
-        if (Math.abs(dx) > Math.abs(dy) * 1.15) {
-          gestureAxis = 'x';
-          suppressClick = true;
-          clearTimeout(suppressTimer);
-          viewport.classList.add('is-dragging');
-          if (viewport.setPointerCapture) {
-            try { viewport.setPointerCapture(e.pointerId); } catch (_err) {}
-          }
-        } else {
-          gestureAxis = 'y';
-          pointerActive = false;
-          pointerId = null;
-          return;
-        }
-      }
-
-      if (gestureAxis !== 'x') return;
-      if (e.cancelable) e.preventDefault();
-
-      const now = performance.now();
-      velocityX = (e.clientX - lastX) / Math.max(1, now - lastTs);
-      lastX = e.clientX;
-      lastTs = now;
-
-      let nextX = startTrackX + dx;
-      if (nextX > maxX) nextX = maxX + (nextX - maxX) * 0.22;
-      else if (nextX < minX) nextX = minX + (nextX - minX) * 0.22;
-      setTrackX(nextX, true, true);
-      if (mode === 'panorama') updatePanUI();
-    });
-
-    function onPointerEnd(e) {
-      if (!pointerActive || e.pointerId !== pointerId) return;
-      const wasHorizontalDrag = gestureAxis === 'x';
-      const dx = e.clientX - startX;
-      pointerActive = false;
-      pointerId = null;
-      gestureAxis = null;
-      viewport.classList.remove('is-dragging');
-
-      if (viewport.releasePointerCapture) {
-        try { viewport.releasePointerCapture(e.pointerId); } catch (_err) {}
-      }
-      if (!wasHorizontalDrag) return;
-
-      if (track.classList.contains('is-instant')) {
-        void track.offsetWidth;
-        track.classList.remove('is-instant');
-      }
-
-      if (mode === 'three-panel') {
-        const threshold = Math.min(85, viewportW * 0.16);
-        if (dx < -threshold || velocityX < -0.45) goToPanel(activePanel + 1, false);
-        else if (dx > threshold || velocityX > 0.45) goToPanel(activePanel - 1, false);
-        else goToPanel(activePanel, false);
-      } else if (mode === 'panorama') {
-        setTrackX(clamp(currentX + velocityX * 190, minX, maxX), false);
-        updatePanUI();
-      }
-
-      clearTimeout(suppressTimer);
-      suppressTimer = setTimeout(() => { suppressClick = false; }, 90);
-    }
-
-    viewport.addEventListener('pointerup', onPointerEnd);
-    viewport.addEventListener('pointercancel', onPointerEnd);
-
-    viewport.addEventListener('click', (e) => {
-      if (suppressClick || e.target.closest('button, a')) return;
-      if (mode === 'three-panel') {
-        const clickedCard = e.target.closest('.welcome-split-card, .welcome-bg-panel');
-        if (clickedCard) {
-          const cardIdx = Number(clickedCard.dataset.panelIdx);
-          if (Number.isFinite(cardIdx) && cardIdx !== activePanel) {
-            goToPanel(cardIdx, false);
-            return;
-          }
-        }
-      }
-      openCurrentWelcomeLightbox(viewport);
-    });
-
-    viewport.addEventListener('keydown', (e) => {
-      if (e.target !== viewport) return;
-      if (e.key === 'Enter' || e.key === ' ') {
-        e.preventDefault();
-        openCurrentWelcomeLightbox(viewport);
-      }
-    });
-
-    if (typeof ResizeObserver === 'function') {
-      if (resizeObserver) resizeObserver.disconnect();
-      resizeObserver = new ResizeObserver(() => {
-        if (welcomePanApi) welcomePanApi.recalc();
-      });
-      resizeObserver.observe(viewport);
-    }
-
-    welcomePanApi = {
-      recalc: () => recalcLayout(true),
-      step: stepPan,
-      canPan: () => isPanEnabled
-    };
-  }
-
-  /* =========================================================================
-     2. INTRO ĐỒNG BỘ 5 MẢNH → CHẶNG 01 (Wordmark cong + TA-DUM + Diagonal Slash)
-     ========================================================================= */
-  function captureWelcomePanels(trackEl) {
-    const vw = Math.max(1, window.innerWidth || document.documentElement.clientWidth || 1280);
-    const vh = Math.max(1, window.innerHeight || document.documentElement.clientHeight || 720);
-    if (!trackEl) return [];
-    const cfg = window.JOURNEY_WELCOME_CONFIG || {};
-    const offsetMode = cfg.splitOffsetMode === 'window' ? 'window' : 'strip';
-
-    let candidates = Array.from(trackEl.querySelectorAll('.welcome-split-pane'));
-    let isContinuous = true;
-    if (!candidates.length) {
-      candidates = Array.from(trackEl.querySelectorAll('.welcome-split-card'));
-      isContinuous = false;
-    }
-    if (!candidates.length) {
-      candidates = Array.from(trackEl.querySelectorAll('.welcome-bg-panel'));
-      isContinuous = true;
-    }
-
-    // Ảnh đơn chưa chia mảnh -> cắt ảo 5 dải dọc đều nhau để giữ nhịp chuyển cảnh đồng bộ
-    if (candidates.length === 1 && !candidates[0].classList.contains('welcome-split-pane')) {
-      const singleImg = candidates[0].querySelector('img');
-      if (singleImg && singleImg.src) {
-        const imgRect = singleImg.getBoundingClientRect();
-        const slices = 5;
-        const sliceW = vw / slices;
-        return Array.from({ length: slices }, (_, i) => {
-          const left = i * sliceW;
-          const width = i === slices - 1 ? vw - left : sliceW;
-          return {
-            src: singleImg.currentSrc || singleImg.src,
-            left,
-            top: 0,
-            width,
-            height: vh,
-            radius: '0px',
-            alignX: 0,
-            alignY: 0,
-            imgLeft: imgRect.left - left,
-            imgTop: imgRect.top,
-            imgWidth: imgRect.width,
-            imgHeight: imgRect.height,
-            originX: vw / 2 - imgRect.left,
-            originY: vh / 2 - imgRect.top,
-            imgAlignX: 0,
-            imgAlignY: 0,
-            isContinuous: true
-          };
-        });
-      }
-    }
-
-    const captured = [];
-    candidates.forEach((el) => {
-      const rect = el.getBoundingClientRect();
-      if (rect.width < 4 || rect.height < 4 || rect.right <= 0 || rect.left >= vw) return;
-      const img = el.querySelector('img');
-      if (!img) return;
-      const imgRect = img.getBoundingClientRect();
-      const computed = getComputedStyle(el);
-      const rawOx = parseFloat(el.style.getPropertyValue('--ox')) || 0;
-      const rawOy = parseFloat(el.style.getPropertyValue('--oy')) || 0;
-
-      captured.push({
-        src: img.currentSrc || img.src,
-        left: rect.left,
-        top: rect.top,
-        width: rect.width,
-        height: rect.height,
-        radius: computed.borderRadius || '0px',
-        alignX: -rawOx,
-        alignY: -rawOy,
-        imgLeft: imgRect.left - rect.left,
-        imgTop: imgRect.top - rect.top,
-        imgWidth: imgRect.width,
-        imgHeight: imgRect.height,
-        // Giữ cùng tâm phóng giữa màn hình để cành hoa vắt qua 4 khe không bị lệch nét
-        originX: isContinuous ? vw / 2 - imgRect.left : imgRect.width / 2,
-        originY: isContinuous ? vh / 2 - imgRect.top : imgRect.height / 2,
-        imgAlignX: isContinuous && offsetMode === 'window' ? rawOx : 0,
-        imgAlignY: isContinuous && offsetMode === 'window' ? rawOy : 0,
-        isContinuous
-      });
-    });
-
-    return captured;
-  }
-
-  function playNetflixIntro(targetScreenEl) {
-    const cfg = window.JOURNEY_WELCOME_CONFIG || {};
-    if (isNetflixIntroPlaying) return;
-    if (
-      cfg.enableNetflixIntro === false ||
-      prefersReducedMotion() ||
-      currentScreenIdx !== 0 ||
-      !targetScreenEl
-    ) {
-      scrollToScreen(targetScreenEl, 0, { dismissWelcomeOnArrive: true });
-      return;
-    }
-
-    isNetflixIntroPlaying = true;
-    cancelGlide(true);
-
-    // Nạp sớm ảnh Chặng 01 để lộ ra sắc nét ngay khi 5 mảnh tách mở
-    targetScreenEl.querySelectorAll('img[loading="lazy"]').forEach((img) => { img.loading = 'eager'; });
-
-    const introEl = document.getElementById('node-intro');
-    const trackEl = document.getElementById('welcomeBgTrack');
-    const panels = captureWelcomePanels(trackEl);
-    const gutterColor = String(cfg.splitGapColor || '#1f0915');
-    const skipText = String(WC.netflixSkipButton || 'Bỏ qua ✕');
-    const accent = String(cfg.netflixAccentColor || '#e50914');
-
-    // Sinh bản sao 5 mảnh thật khớp vị trí từng pixel + độ lệch từ giữa ra 2 bên
-    const centerIdx = (panels.length - 1) / 2;
-    const maxDist = Math.max(1, centerIdx);
-    const colPalette = [accent, '#ec4899', '#ff6b9d', '#db2777', '#fb7185'];
-
-    const panelsHtml = panels.map((p, i) => {
-      const dist = Math.abs(i - centerIdx);
-      const distNorm = dist / maxDist;
-      const exitClass = i % 2 === 0 ? 'nf-exit-up' : 'nf-exit-down';
-      const exitDelay = (dist * 0.068).toFixed(3);
-      const sheenDelay = (dist * 0.055).toFixed(3);
-      // Giữ mảnh giữa sáng rõ, hai bên dịu tối nhẹ tạo chiều sâu điện ảnh
-      const tintOp = (0.14 + distNorm * 0.34).toFixed(2);
-      return `
-        <div
-          class="nf-panel-clone ${exitClass}"
-          style="left:${p.left.toFixed(1)}px;top:${p.top.toFixed(1)}px;width:${p.width.toFixed(1)}px;height:${p.height.toFixed(1)}px;border-radius:${escapeHtml(p.radius)};--align-x:${p.alignX.toFixed(1)}px;--align-y:${p.alignY.toFixed(1)}px;--img-align-x:${p.imgAlignX.toFixed(1)}px;--img-align-y:${p.imgAlignY.toFixed(1)}px;--exit-delay:${exitDelay}s;--sheen-delay:${sheenDelay}s;--tint-op:${tintOp};"
-        >
-          <div class="nf-panel-media">
-            <img src="${escapeHtml(p.src)}" alt="" decoding="sync" draggable="false" style="left:${p.imgLeft.toFixed(2)}px;top:${p.imgTop.toFixed(2)}px;width:${p.imgWidth.toFixed(2)}px;height:${p.imgHeight.toFixed(2)}px;transform-origin:${p.originX.toFixed(2)}px ${p.originY.toFixed(2)}px;" />
-          </div>
-          <div class="nf-panel-tint"></div>
-          <div class="nf-panel-sheen"></div>
-          <div class="nf-panel-edge"></div>
-        </div>
-      `;
-    }).join('');
-
-    // Sinh tia sáng mảnh ngay trong từng khe dọc giữa 5 mảnh + hào quang cột đồng bộ
-    const seamBeams = [];
-    for (let i = 0; i < panels.length - 1; i++) {
-      const rightEdge = panels[i].left + panels[i].width;
-      const nextLeft = panels[i + 1].left;
-      const gapW = Math.max(4, nextLeft - rightEdge);
-      const centerX = (rightEdge + nextLeft) / 2;
-      const seamDist = Math.abs(i + 0.5 - centerIdx);
-      seamBeams.push(
-        `<span class="nf-seam-beam" style="--sx-pos:${centerX.toFixed(1)}px;--sw:${gapW.toFixed(1)}px;--sc:${colPalette[i % colPalette.length]};--sdelay:${(seamDist * 0.055).toFixed(3)}s;"></span>`
-      );
-    }
-
-    const colWashes = panels.map((p, i) => {
-      const dist = Math.abs(i - centerIdx);
-      return `<span class="nf-col-wash" style="--cx:${p.left.toFixed(1)}px;--cw:${p.width.toFixed(1)}px;--cc:${colPalette[i % colPalette.length]};--cdelay:${(dist * 0.068).toFixed(3)}s;"></span>`;
-    });
-
-    const overlay = document.createElement('div');
-    overlay.className = 'netflix-intro-overlay';
-    overlay.style.setProperty('--nf-gutter', gutterColor);
-    overlay.setAttribute('role', 'dialog');
-    overlay.setAttribute('aria-modal', 'true');
-    overlay.setAttribute('aria-label', String(WC.title || 'Chuyển cảnh mở đầu'));
-    overlay.innerHTML = `
-      <div class="nf-gutter-bg" aria-hidden="true"></div>
-      <div class="nf-panels-layer" aria-hidden="true">${panelsHtml}</div>
-      <div class="nf-radial-glow" aria-hidden="true"></div>
-      <div class="nf-spectrum-layer" aria-hidden="true">${seamBeams.join('')}${colWashes.join('')}</div>
-      <div class="nf-diag-slash-wrap" aria-hidden="true">
-        <div class="nf-diag-slash-line"></div>
-      </div>
-      <div class="nf-flash" aria-hidden="true"></div>
-      <button type="button" class="nf-skip-btn">${escapeHtml(skipText)}</button>
-    `;
-
-    // Hạ nhẹ UI trên màn Welcome thật ngay khi lớp bản sao phủ kín
-    if (introEl) introEl.classList.add('is-intro-launching');
-    document.body.appendChild(overlay);
-    void overlay.offsetWidth;
-
-    const blockScroll = (e) => { if (e.cancelable) e.preventDefault(); };
-    container.addEventListener('wheel', blockScroll, { passive: false });
-    container.addEventListener('touchmove', blockScroll, { passive: false });
-
-    const timers = [];
-    let finished = false;
-    let jumpedToTarget = false;
-
-    const commitEnterChapter1BehindOverlay = () => {
-      if (jumpedToTarget) return;
-      jumpedToTarget = true;
-      dismissWelcomeHard();
-      targetScreenEl.classList.remove('is-active');
-      targetScreenEl.classList.add('is-synced-enter');
-      container.classList.add('is-gliding');
-      const targetTop = Math.max(
-        0,
-        container.scrollTop + (targetScreenEl.getBoundingClientRect().top - container.getBoundingClientRect().top)
-      );
-      container.scrollTop = targetTop;
-      void container.offsetHeight;
-      container.classList.remove('is-gliding');
-      currentScreenIdx = screens.indexOf(targetScreenEl);
-      screens.forEach((s) => ratios.set(s, s === targetScreenEl ? 1 : 0));
-      runScrollFx();
-    };
-
-    const finishIntro = () => {
-      if (finished) return;
-      finished = true;
-      timers.forEach((id) => clearTimeout(id));
-      container.removeEventListener('wheel', blockScroll);
-      container.removeEventListener('touchmove', blockScroll);
-      commitEnterChapter1BehindOverlay();
-      targetScreenEl.classList.remove('is-synced-enter');
-      activateScreen(targetScreenEl);
-      if (isWelcomeDismissed) container.scrollTop = 0;
-      runScrollFx();
-      if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
-      isNetflixIntroPlaying = false;
-      activeNetflixCleanup = null;
-    };
-
-    activeNetflixCleanup = () => finishIntro();
-
-    const skipBtn = overlay.querySelector('.nf-skip-btn');
-    if (skipBtn) skipBtn.addEventListener('click', () => finishIntro());
-
-    // Nhịp chuyển cảnh gọn mắt (không tiếng, không chữ): căn thẳng -> zoom & quét sáng -> tách rèm + đường cắt chéo Chặng 01
-    requestAnimationFrame(() => {
-      overlay.classList.add('is-align');
-    });
-    timers.push(setTimeout(() => {
-      commitEnterChapter1BehindOverlay();
-    }, 140));
-    timers.push(setTimeout(() => {
-      overlay.classList.add('is-glow');
-    }, 240));
-    timers.push(setTimeout(() => {
-      overlay.classList.add('is-spectrum', 'is-flash');
-    }, 780));
-    timers.push(setTimeout(() => {
-      overlay.classList.add('is-slash');
-      targetScreenEl.classList.add('is-active');
-    }, 880));
-    timers.push(setTimeout(() => {
-      updateTimelineUI(0, targetScreenEl.dataset.heroMode === 'true');
-    }, 1180));
-    timers.push(setTimeout(() => {
-      overlay.classList.add('is-exiting');
-    }, 1760));
-    timers.push(setTimeout(() => {
-      finishIntro();
-    }, 2120));
-  }
-
-  /* =========================================================================
-     3. LIGHTBOX
-     ========================================================================= */
-  function renderLightboxSlide() {
-    const item = activeLightboxItems[activeLightboxIdx];
-    if (!item) return;
-
-    const total = activeLightboxItems.length;
-    const hasMany = total > 1;
-    lightboxPrev.classList.toggle('is-hidden', !hasMany);
-    lightboxNext.classList.toggle('is-hidden', !hasMany);
-    lightboxCounter.classList.toggle('is-hidden', !hasMany);
-    if (hasMany) lightboxCounter.textContent = `${activeLightboxIdx + 1} / ${total}`;
-
-    lightboxCaption.textContent = item.caption || '';
-    lightboxImg.alt = item.caption || LBC.defaultAlt || 'Xem phóng to';
-
-    const targetSrc = item.src || window.JOURNEY_FALLBACK_IMG;
-    if (lightboxImg.getAttribute('src') === targetSrc && lightboxImg.complete) {
-      lightboxImg.style.opacity = '1';
-      return;
-    }
-    lightboxImg.style.opacity = '0.35';
-    lightboxImg.src = targetSrc;
-    if (lightboxImg.complete && lightboxImg.naturalWidth > 0) lightboxImg.style.opacity = '1';
-  }
-
-  function stepLightbox(delta) {
-    if (activeLightboxItems.length <= 1) return;
-    activeLightboxIdx = (activeLightboxIdx + delta + activeLightboxItems.length) % activeLightboxItems.length;
-    renderLightboxSlide();
-  }
-
-  function closeLightbox() {
-    if (!lightboxModal.classList.contains('is-open')) return;
-    lightboxModal.classList.remove('is-open');
-    lightboxModal.setAttribute('aria-hidden', 'true');
-
-    const token = ++lightboxClearToken;
-    setTimeout(() => {
-      if (token === lightboxClearToken && !lightboxModal.classList.contains('is-open')) {
-        lightboxImg.removeAttribute('src');
-        lightboxImg.style.opacity = '1';
-      }
-    }, 300);
-
-    if (lightboxTriggerEl && typeof lightboxTriggerEl.focus === 'function') {
-      lightboxTriggerEl.focus({ preventScroll: true });
-    }
-    lightboxTriggerEl = null;
-  }
-
-  function openLightboxWithItems(items, startIdx, triggerEl) {
-    if (!Array.isArray(items) || !items.length) return;
-    lightboxClearToken++;
-    activeLightboxItems = items;
-    activeLightboxIdx = clamp(startIdx, 0, items.length - 1);
-    lightboxTriggerEl = triggerEl || null;
-    renderLightboxSlide();
-    lightboxModal.classList.add('is-open');
-    lightboxModal.setAttribute('aria-hidden', 'false');
-    lightboxClose.focus({ preventScroll: true });
-  }
-
-  function openLightbox(stageIdx, photoIdx, triggerEl) {
-    openLightboxWithItems(getPhotosForStage(stageIdx), photoIdx, triggerEl);
-  }
-
-  /* =========================================================================
-     3B. MÀN HÌNH KẾT (FINALE): CẢM ƠN 3–4s → CREDIT (credits.txt) → 2 NÚT & ẢNH NỀN
-     ========================================================================= */
-  function renderFinaleButtons() {
-    if (!finaleButtonsRow) return;
-    const rawList = Array.isArray(FC.buttons) && FC.buttons.length
-      ? FC.buttons.slice(0, 2)
-      : [
-          { label: FC.replayButton || 'Quay lại từ đầu ↑', action: 'replay', href: '', style: 'primary' },
-          { label: 'Xem lại credit ↺', action: 'replayCredits', href: '', style: 'secondary' }
-        ];
-
-    finaleButtonsRow.innerHTML = rawList
-      .map((btn, idx) => {
-        const label = String((btn && btn.label) || (idx === 0 ? 'Quay lại từ đầu ↑' : 'Xem lại credit ↺'));
-        const isPrimary = (btn && btn.style) ? btn.style === 'primary' : idx === 0;
-        const cls = `${isPrimary ? 'btn-primary-pink' : 'btn-secondary-pastel'} finale-action-btn`;
-        const href = btn && btn.href ? String(btn.href).trim() : '';
-        const action = (btn && btn.action) || (idx === 0 ? 'replay' : 'replayCredits');
-
-        if (href && isSafeHref(href)) {
-          const isExternal = /^https?:\/\//i.test(href);
-          const extra = isExternal ? ' target="_blank" rel="noopener noreferrer"' : '';
-          return `<a class="${cls}" href="${escapeHtml(href)}"${extra}>${escapeHtml(label)}</a>`;
-        }
-
-        const idAttr = action === 'replay' && idx === 0 ? ' id="replayJourneyBtn"' : '';
-        return `<button${idAttr} class="${cls}" type="button" data-finale-action="${escapeHtml(action)}">${escapeHtml(label)}</button>`;
-      })
-      .join('');
-  }
-
-  function preloadFinaleBackground() {
-    if (!finaleSection || !finaleBgImg) return;
-    const src = String(finaleCfg.backgroundImage || '').trim();
-    finaleHasBg = false;
-    finaleSection.classList.remove('has-finale-bg');
-
-    if (!src) {
-      finaleBgImg.removeAttribute('src');
-      return;
-    }
-
-    const scrimOp = Number.isFinite(Number(finaleCfg.backgroundOverlayOpacity))
-      ? clamp(Number(finaleCfg.backgroundOverlayOpacity), 0, 0.9)
-      : 0.46;
-    const blurVal = String(finaleCfg.backgroundBlur || '0px').trim() || '0px';
-    finaleSection.style.setProperty('--finale-scrim-op', String(scrimOp));
-    finaleSection.style.setProperty('--finale-bg-blur', blurVal);
-
-    const probe = new Image();
-    probe.onload = () => {
-      if (probe.naturalWidth > 0) {
-        finaleBgImg.src = src;
-        finaleHasBg = true;
-        finaleSection.classList.add('has-finale-bg');
-      }
-    };
-    probe.onerror = () => {
-      finaleHasBg = false;
-      finaleSection.classList.remove('has-finale-bg');
-      finaleBgImg.removeAttribute('src');
-    };
-    probe.src = src;
-  }
-
-  function loadCreditsText() {
-    if (creditsLoadPromise) return creditsLoadPromise;
-    const embeddedEl = document.getElementById('story-credits-txt');
-    const embeddedRaw = embeddedEl ? embeddedEl.textContent : '';
-    const filePath = String(finaleCfg.creditsFile || './credits.txt').trim();
-
-    creditsLoadPromise = (async () => {
-      if (filePath && window.location.protocol !== 'file:') {
-        try {
-          const res = await fetch(filePath, { cache: 'no-store' });
-          if (res.ok) {
-            const txt = await res.text();
-            const probe = txt.trimStart().toLowerCase();
-            // Chặn trường hợp server trả trang HTML 404/SPA thay vì file .txt
-            if (txt.trim() && !probe.startsWith('<!doctype') && !probe.startsWith('<html')) {
-              creditsRawText = txt;
-              return creditsRawText;
-            }
-          }
-        } catch (_err) {
-          // Chuyển mượt sang nội dung dự phòng khi chạy Preview không có file riêng
-        }
-      }
-      creditsRawText = embeddedRaw;
-      return creditsRawText;
     })();
 
-    return creditsLoadPromise;
-  }
+    (function () {
+      const content = window.STORY_CONTENT || {};
+      const welcomeCfg = window.JOURNEY_WELCOME_CONFIG || {};
+      const displayCfg = window.JOURNEY_DISPLAY_CONFIG || {};
+      const finaleCfg = window.JOURNEY_FINALE_CONFIG || {};
+      const milestones = Array.isArray(window.JOURNEY_MILESTONES) ? window.JOURNEY_MILESTONES : [];
 
-  function parseCreditsText(raw) {
-    const defaultAlign = ['left', 'center', 'right'].includes(String(finaleCfg.creditsAlign || '').toLowerCase())
-      ? String(finaleCfg.creditsAlign).toLowerCase()
-      : 'center';
+      const container = document.getElementById('journeyContainer');
+      const introEl = document.getElementById('node-intro');
+      const finaleSection = document.getElementById('node-finale');
+      const dynamicMount = document.getElementById('dynamicNodesMount');
+      const topBar = document.getElementById('topTimelineBar');
+      const trackFillEl = document.getElementById('timelineTrackFill');
+      const horizontalNodesEl = document.getElementById('horizontalNodes');
+      const stageBadgeEl = document.getElementById('stageBadgePill');
+      const bgmBtn = document.getElementById('bgmToggleBtn');
 
-    let align = defaultAlign;
-    const cleaned = String(raw || '').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
-    const rawLines = cleaned.split('\n');
-    const blocks = [];
+      const netflixOverlay = document.getElementById('netflixIntroOverlay');
+      const netflixStage = document.getElementById('netflixStage');
+      const netflixBeams = document.getElementById('netflixBeams');
 
-    for (let i = 0; i < rawLines.length; i++) {
-      const trimmed = rawLines[i].trim();
-      if (trimmed.startsWith('#')) continue;
+      const lightboxModal = document.getElementById('lightboxModal');
+      const lightboxImg = document.getElementById('lightboxImg');
+      const lightboxCaption = document.getElementById('lightboxCaption');
+      const lightboxCounter = document.getElementById('lightboxCounter');
+      const lightboxClose = document.getElementById('lightboxClose');
+      const lightboxPrev = document.getElementById('lightboxPrev');
+      const lightboxNext = document.getElementById('lightboxNext');
 
-      const alignMatch = trimmed.match(/^\[ALIGN:\s*(left|center|right)\s*\]$/i);
-      if (alignMatch) {
-        align = alignMatch[1].toLowerCase();
-        continue;
+      const screenBlockerEl = document.getElementById('screenBlocker');
+      const screenBlockerSizeBadge = document.getElementById('screenBlockerSizeBadge');
+
+      const finaleBgImg = document.getElementById('finaleBgImg');
+      const finaleBgOverlay = document.getElementById('finaleBgOverlay');
+      const finaleIntroProgressFill = document.getElementById('finaleIntroProgressFill');
+      const finaleCreditsViewport = document.getElementById('finaleCreditsViewport');
+      const finaleCreditsTrack = document.getElementById('finaleCreditsTrack');
+      const finaleCreditsSkipBtn = document.getElementById('finaleCreditsSkipBtn');
+      const finaleButtonsGroup = document.getElementById('finaleButtonsGroup');
+
+      // Tắt tôn trọng giảm chuyển động để animation chạy mượt kể cả khi Windows tắt Visual Effects
+      const RESPECT_SYSTEM_REDUCED_MOTION = false;
+      const reducedMotionQuery = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)');
+      const prefersReducedMotion = () =>
+        RESPECT_SYSTEM_REDUCED_MOTION && Boolean(reducedMotionQuery && reducedMotionQuery.matches);
+
+      let screens = [];
+      let milestoneEls = [];
+      let morphGroups = [];
+      let nodeCenters = [];
+      let currentScreenIdx = 0;
+      let glideRafId = null;
+      let scrollFxRaf = null;
+      let isJumping = false;
+      let jumpTargetEl = null;
+      let isWelcomeLocked = welcomeCfg.lockWelcomeScroll !== false;
+      let isWelcomeDismissed = false;
+      let isNetflixIntroPlaying = false;
+      let netflixTimers = [];
+      let netflixRafIds = [];
+      let isViewportBlocked = false;
+
+      let activeLightboxItems = [];
+      let activeLightboxIdx = 0;
+      let lightboxTriggerEl = null;
+      let lightboxClearToken = 0;
+      let welcomePanApi = null;
+
+      // Trạng thái màn hình kết 3 giai đoạn
+      let finaleStage = 'idle'; // 'idle' | 'intro' | 'credits' | 'end'
+      let finaleIntroTimer = null;
+      let finaleIntroRaf = null;
+      let creditsRafId = null;
+      let creditsRunId = 0;
+      let creditsLoaded = false;
+      let creditsTextCache = '';
+      let creditsOffsetY = 0;
+      let creditsMinY = 0;
+      let creditsSpeedPx = 60;
+      let creditsFastForward = false;
+      let creditsLastTs = 0;
+
+      const ratios = new Map();
+      const lastVarValues = new WeakMap();
+
+      // =========================================================================
+      // HELPERS CƠ BẢN
+      // =========================================================================
+      function clamp(v, min, max) {
+        return Math.max(min, Math.min(max, v));
       }
 
-      if (!trimmed) {
-        if (blocks.length > 0 && blocks[blocks.length - 1].type !== 'gap') {
-          blocks.push({ type: 'gap' });
+      function escapeHtml(str) {
+        return String(str == null ? '' : str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      function setCssVarIfChanged(el, name, nextVal) {
+        if (!el) return;
+        let map = lastVarValues.get(el);
+        if (!map) {
+          map = Object.create(null);
+          lastVarValues.set(el, map);
         }
-        continue;
+        if (map[name] === nextVal) return;
+        map[name] = nextVal;
+        el.style.setProperty(name, nextVal);
       }
 
-      if (/^-{3,}$/.test(trimmed)) {
-        blocks.push({ type: 'divider' });
-        continue;
-      }
-
-      const eqMatch = trimmed.match(/^={2,}\s*(.+?)\s*={2,}$/);
-      if (eqMatch) {
-        blocks.push({ type: 'heading', text: eqMatch[1] });
-        continue;
-      }
-
-      const titleMatch = trimmed.match(/^\[TITLE\]\s*(.+)$/i);
-      if (titleMatch) {
-        blocks.push({ type: 'heading', text: titleMatch[1] });
-        continue;
-      }
-
-      const secMatch = trimmed.match(/^\[SECTION\]\s*(.+)$/i);
-      if (secMatch) {
-        blocks.push({ type: 'section', text: secMatch[1] });
-        continue;
-      }
-
-      const quoteMatch = trimmed.match(/^(?:\[QUOTE\]|>)\s*(.+)$/i);
-      if (quoteMatch) {
-        blocks.push({ type: 'quote', text: quoteMatch[1] });
-        continue;
-      }
-
-      const pipeIdx = trimmed.indexOf('|');
-      if (pipeIdx > 0 && pipeIdx < trimmed.length - 1) {
-        blocks.push({
-          type: 'pair',
-          role: trimmed.slice(0, pipeIdx).trim(),
-          name: trimmed.slice(pipeIdx + 1).trim()
-        });
-        continue;
-      }
-
-      blocks.push({ type: 'line', text: trimmed });
-    }
-
-    while (blocks.length > 0 && blocks[blocks.length - 1].type === 'gap') {
-      blocks.pop();
-    }
-    return { align, blocks };
-  }
-
-  function renderCreditsRoll(parsed) {
-    if (!finaleCreditsRoll) return 0;
-    creditsResolvedAlign = parsed.align || 'center';
-    finaleCreditsRoll.className = `finale-credits-roll credit-align-${creditsResolvedAlign}`;
-
-    finaleCreditsRoll.innerHTML = parsed.blocks
-      .map((b) => {
-        if (b.type === 'gap') return '<div class="credit-gap" aria-hidden="true"></div>';
-        if (b.type === 'divider') return '<div class="credit-divider" aria-hidden="true"></div>';
-        if (b.type === 'heading') return `<h3 class="credit-heading">${escapeHtml(b.text)}</h3>`;
-        if (b.type === 'section') return `<div class="credit-section">${escapeHtml(b.text)}</div>`;
-        if (b.type === 'quote') return `<p class="credit-quote">${escapeHtml(b.text)}</p>`;
-        if (b.type === 'pair') {
-          return `<div class="credit-pair"><span class="credit-role">${escapeHtml(b.role)}</span><span class="credit-name">${escapeHtml(b.name)}</span></div>`;
+      function parseCssValue(raw, fallbackNum, fallbackUnit) {
+        if (raw === undefined || raw === null || raw === '') {
+          return { num: fallbackNum, unit: fallbackUnit };
         }
-        return `<p class="credit-line">${escapeHtml(b.text)}</p>`;
-      })
-      .join('');
-
-    return parsed.blocks.length;
-  }
-
-  function clearFinaleTimersAndAnim() {
-    clearTimeout(finaleIntroTimer);
-    clearTimeout(finaleCreditDelayTimer);
-    clearTimeout(finaleCreditFallbackTimer);
-    finaleIntroTimer = null;
-    finaleCreditDelayTimer = null;
-    finaleCreditFallbackTimer = null;
-    if (finaleCreditAnim) {
-      try { finaleCreditAnim.cancel(); } catch (_err) {}
-      finaleCreditAnim = null;
-    }
-    if (finaleCreditsRoll) {
-      finaleCreditsRoll.style.transform = '';
-    }
-  }
-
-  function syncFinaleAria() {
-    if (finaleIntroStage) finaleIntroStage.setAttribute('aria-hidden', String(finaleState !== 'intro'));
-    if (finaleCreditsStage) finaleCreditsStage.setAttribute('aria-hidden', String(finaleState !== 'credits'));
-    if (finaleEndStage) finaleEndStage.setAttribute('aria-hidden', String(finaleState !== 'end'));
-    if (finaleSkipBtn) {
-      if (finaleState === 'intro') {
-        finaleSkipBtn.textContent = String(FC.skipToCreditsButton || 'Xem credit ›');
-      } else if (finaleState === 'credits') {
-        finaleSkipBtn.textContent = String(FC.skipCreditsButton || 'Bỏ qua credit ›');
-      }
-    }
-  }
-
-  function resetFinaleSequence() {
-    clearFinaleTimersAndAnim();
-    finaleState = 'idle';
-    if (finaleSection) {
-      finaleSection.classList.remove('is-phase-intro', 'is-phase-credits', 'is-phase-end');
-    }
-    syncFinaleAria();
-  }
-
-  function enterFinaleEndPhase() {
-    if (!finaleSection) return;
-    clearFinaleTimersAndAnim();
-    finaleState = 'end';
-    finaleSection.classList.remove('is-phase-intro', 'is-phase-credits');
-    finaleSection.classList.add('is-phase-end');
-    syncFinaleAria();
-  }
-
-  async function startFinaleCreditsPhase() {
-    if (!finaleSection || !finaleCreditsViewport || !finaleCreditsRoll) {
-      enterFinaleEndPhase();
-      return;
-    }
-    clearFinaleTimersAndAnim();
-    finaleState = 'credits';
-    finaleSection.classList.remove('is-phase-intro', 'is-phase-end');
-    finaleSection.classList.add('is-phase-credits');
-    syncFinaleAria();
-
-    await loadCreditsText();
-    if (finaleState !== 'credits') return;
-
-    const parsed = parseCreditsText(creditsRawText);
-    const count = renderCreditsRoll(parsed);
-    if (!count) {
-      enterFinaleEndPhase();
-      return;
-    }
-
-    // Đặt credit xuất phát ngay dưới mép đáy để không bị chớp hiện giữa màn hình
-    const vpH = Math.max(240, finaleCreditsViewport.clientHeight || window.innerHeight);
-    finaleCreditsRoll.style.transform = `translate3d(0, ${vpH}px, 0)`;
-
-    finaleCreditDelayTimer = setTimeout(() => {
-      if (finaleState !== 'credits') return;
-      const contentH = Math.max(160, finaleCreditsRoll.scrollHeight || 420);
-      const startY = Math.max(240, finaleCreditsViewport.clientHeight || window.innerHeight);
-      const endY = -contentH;
-      const totalDist = startY - endY;
-      const speed = Number(finaleCfg.creditsSpeedPxPerSec) > 10 ? Number(finaleCfg.creditsSpeedPxPerSec) : 64;
-      const minMs = Number(finaleCfg.creditsMinDurationMs) >= 3000 ? Number(finaleCfg.creditsMinDurationMs) : 11000;
-      const maxMs = Number(finaleCfg.creditsMaxDurationMs) >= minMs ? Number(finaleCfg.creditsMaxDurationMs) : 65000;
-      const durationMs = clamp(Math.round((totalDist / speed) * 1000), minMs, maxMs);
-
-      if (typeof finaleCreditsRoll.animate === 'function') {
-        finaleCreditAnim = finaleCreditsRoll.animate(
-          [
-            { transform: `translate3d(0, ${startY}px, 0)` },
-            { transform: `translate3d(0, ${endY}px, 0)` }
-          ],
-          { duration: durationMs, easing: 'linear', fill: 'forwards' }
-        );
-        finaleCreditAnim.onfinish = () => {
-          if (finaleState === 'credits') enterFinaleEndPhase();
-        };
-      } else {
-        // Fallback nếu trình duyệt quá cũ không hỗ trợ Web Animations API
-        finaleCreditsRoll.style.transition = `transform ${durationMs}ms linear`;
-        void finaleCreditsRoll.offsetHeight;
-        finaleCreditsRoll.style.transform = `translate3d(0, ${endY}px, 0)`;
-        finaleCreditFallbackTimer = setTimeout(() => {
-          finaleCreditsRoll.style.transition = '';
-          if (finaleState === 'credits') enterFinaleEndPhase();
-        }, durationMs + 120);
-      }
-    }, 180);
-  }
-
-  function startFinaleSequence() {
-    if (!finaleSection || finaleState !== 'idle' || isScreenBlocked) return;
-    clearFinaleTimersAndAnim();
-    const introMs = Number.isFinite(Number(finaleCfg.introDurationMs))
-      ? clamp(Number(finaleCfg.introDurationMs), 1000, 12000)
-      : 3600;
-
-    finaleSection.style.setProperty('--finale-intro-ms', `${introMs}ms`);
-    finaleState = 'intro';
-    finaleSection.classList.remove('is-phase-credits', 'is-phase-end');
-    finaleSection.classList.add('is-phase-intro');
-    syncFinaleAria();
-
-    // Tải trước file credits.txt trong lúc chữ Cảm ơn đang hiện 3–4s
-    loadCreditsText();
-
-    finaleIntroTimer = setTimeout(() => {
-      if (finaleState === 'intro') startFinaleCreditsPhase();
-    }, introMs);
-  }
-
-  function advanceFinalePhase() {
-    if (finaleState === 'intro') startFinaleCreditsPhase();
-    else if (finaleState === 'credits') enterFinaleEndPhase();
-  }
-
-  function setCreditsSpeedMultiplier(rate) {
-    if (!finaleCreditAnim) return;
-    try {
-      finaleCreditAnim.playbackRate = rate;
-    } catch (_err) {}
-  }
-
-  /* =========================================================================
-     4. RENDER 9 CHƯƠNG & TIMELINE
-     ========================================================================= */
-  function renderOptionalAudio(m, isHero) {
-    if (!m.audio) return '';
-    if (isHero) {
-      return `
-        <div class="hero-audio-wrap">
-          <audio class="hero-media-audio" controls preload="metadata" src="${escapeHtml(m.audio)}"></audio>
-        </div>
-      `;
-    }
-    const label = m.audioLabel ? `<span class="collage-audio-label">🎧 ${escapeHtml(m.audioLabel)}</span>` : '';
-    return `
-      <div class="collage-audio-card">
-        ${label}
-        <audio class="collage-audio" controls preload="metadata" src="${escapeHtml(m.audio)}"></audio>
-      </div>
-    `;
-  }
-
-  function renderOptionalVideoEmbed(m) {
-    if (!m.video) return '';
-    const posterAttr = m.videoPoster ? ` poster="${escapeHtml(m.videoPoster)}"` : '';
-    return `
-      <div class="collage-video-embed">
-        <video controls playsinline preload="metadata"${posterAttr} src="${escapeHtml(m.video)}"></video>
-      </div>
-    `;
-  }
-
-  function renderTopTimeline() {
-    horizontalNodesEl.innerHTML = milestones
-      .map(
-        (m, idx) => `
-        <button
-          type="button"
-          class="h-node-btn"
-          data-target-id="node-${escapeHtml(m.id)}"
-          data-stage-idx="${idx}"
-          aria-label="${escapeHtml(m.label)}: ${escapeHtml(m.title)}"
-          title="${escapeHtml(m.label)}: ${escapeHtml(m.title)}"
-        >
-          ${escapeHtml(m.stageNumber)}
-        </button>`
-      )
-      .join('');
-  }
-
-  function renderMilestoneSection(m, idx) {
-    const layout = m.layout || 'collage';
-    const charStyle = buildCharStyleVars(m);
-    const openPrefix = LBC.openPhotoPrefix || 'Phóng to ảnh:';
-
-    if (layout === 'diagonal-split') {
-      return `
-        <section id="node-${escapeHtml(m.id)}" class="journey-screen screen-diagonal-split" data-screen-type="milestone" data-stage-idx="${idx}" data-hero-mode="true">
-          <img class="diag-char-back" src="${escapeHtml(m.characterImage)}" alt="" aria-hidden="true" loading="eager" decoding="async" />
-          <div class="diag-pink-wedge" aria-hidden="true"></div>
-          <div class="diag-slash-line" aria-hidden="true"></div>
-          <img class="diag-char-front" src="${escapeHtml(m.characterImage)}" alt="${escapeHtml(m.title)}" loading="eager" decoding="async"${charStyle} />
-          <div class="diag-story-box">
-            <div class="diag-story-inner">
-              <span class="diag-stage-label">${escapeHtml(m.label)}</span>
-              <h2 class="diag-title">${escapeHtml(m.title)}</h2>
-              <p class="diag-desc">${escapeHtml(m.description)}</p>
-              ${m.quote ? `<p class="diag-quote">${escapeHtml(m.quote)}</p>` : ''}
-              ${renderOptionalAudio(m, true)}
-            </div>
-          </div>
-        </section>
-      `;
-    }
-
-    if (layout === 'hero-magazine') {
-      return `
-        <section id="node-${escapeHtml(m.id)}" class="journey-screen screen-hero-magazine" data-screen-type="milestone" data-stage-idx="${idx}" data-hero-mode="true">
-          <img class="mag-bg-img" src="${escapeHtml(m.backgroundImage)}" alt="" aria-hidden="true" loading="lazy" decoding="async" />
-          <div class="mag-giant-word" aria-hidden="true">${escapeHtml(m.giantWord || m.stageNumber)}</div>
-          <img class="mag-subject-img" src="${escapeHtml(m.characterImage)}" alt="${escapeHtml(m.title)}" loading="lazy" decoding="async"${charStyle} />
-          <div class="mag-bottom-caption">
-            <h2>${escapeHtml(m.label)} — ${escapeHtml(m.title)}</h2>
-            <p>${escapeHtml(m.description)}</p>
-            ${m.quote ? `<p class="hero-quote-inline">${escapeHtml(m.quote)}</p>` : ''}
-            ${renderOptionalAudio(m, true)}
-          </div>
-        </section>
-      `;
-    }
-
-    if (layout === 'hero-cinema') {
-      return `
-        <section id="node-${escapeHtml(m.id)}" class="journey-screen screen-hero-cinema" data-screen-type="milestone" data-stage-idx="${idx}" data-hero-mode="true">
-          <img class="cinema-parallax-layer" src="${escapeHtml(m.backgroundImage)}" alt="${escapeHtml(m.title)}" loading="lazy" decoding="async" />
-          <div class="cinema-vignette" aria-hidden="true"></div>
-          <div class="cinema-curtain-top" aria-hidden="true"></div>
-          <div class="cinema-curtain-bottom" aria-hidden="true"></div>
-          <div class="cinema-story-overlay">
-            <span class="classic-hero-kicker">${escapeHtml(m.label)}</span>
-            <h2>${escapeHtml(m.title)}</h2>
-            <p>${escapeHtml(m.description)}</p>
-            ${m.quote ? `<p class="hero-quote-inline">${escapeHtml(m.quote)}</p>` : ''}
-            ${renderOptionalAudio(m, true)}
-          </div>
-        </section>
-      `;
-    }
-
-    if (layout === 'hero') {
-      return `
-        <section id="node-${escapeHtml(m.id)}" class="journey-screen screen-hero-classic" data-screen-type="milestone" data-stage-idx="${idx}" data-hero-mode="true">
-          <img class="classic-hero-img" src="${escapeHtml(m.backgroundImage)}" alt="${escapeHtml(m.title)}" loading="lazy" decoding="async" />
-          <div class="classic-hero-gradient" aria-hidden="true"></div>
-          <div class="classic-hero-text">
-            <span class="classic-hero-kicker">${escapeHtml(m.label)}</span>
-            <h2>${escapeHtml(m.title)}</h2>
-            <p>${escapeHtml(m.description)}</p>
-            ${m.quote ? `<p class="hero-quote-inline">${escapeHtml(m.quote)}</p>` : ''}
-            ${renderOptionalAudio(m, true)}
-          </div>
-        </section>
-      `;
-    }
-
-    const items = Array.isArray(m.photos) ? m.photos.filter((item) => item && item.src) : [];
-    const animClass = m.animation || 'anim-zoom-pop';
-    const countAttr = items.length >= 4 ? 'many' : String(items.length);
-    const layoutClass = items.length === 0 ? 'collage-layout is-single-col' : 'collage-layout';
-
-    let photoOrder = 0;
-    const mediaHtml = items
-      .map((item) => {
-        const isVideo = item.type === 'video' || /\.(mp4|webm|ogg)(\?.*)?$/i.test(String(item.src || ''));
-        if (isVideo) {
-          const posterAttr = item.poster ? ` poster="${escapeHtml(item.poster)}"` : '';
-          return `
-            <div class="collage-media-item">
-              <video controls playsinline preload="metadata"${posterAttr} src="${escapeHtml(item.src)}" aria-label="${escapeHtml(item.caption || m.title)}"></video>
-            </div>
-          `;
+        if (typeof raw === 'number' && Number.isFinite(raw)) {
+          return { num: raw, unit: fallbackUnit };
         }
-        const pIdx = photoOrder++;
-        const caption = item.caption || m.title;
-        return `
-          <button
-            type="button"
-            class="collage-media-item collage-photo-item"
-            data-stage-idx="${idx}"
-            data-photo-idx="${pIdx}"
-            aria-label="${escapeHtml(openPrefix)} ${escapeHtml(caption)}"
-          >
-            <img src="${escapeHtml(item.src)}" alt="${escapeHtml(caption)}" loading="lazy" decoding="async" />
-            <span class="photo-hover-caption">${escapeHtml(caption)}</span>
-          </button>
-        `;
-      })
-      .join('');
+        const m = String(raw).trim().match(/^(-?\d+(?:\.\d+)?)([a-z%]*)$/i);
+        if (!m) return { num: fallbackNum, unit: fallbackUnit };
+        return { num: Number(m[1]), unit: m[2] || fallbackUnit };
+      }
 
-    return `
-      <section id="node-${escapeHtml(m.id)}" class="journey-screen screen-collage ${escapeHtml(animClass)}" data-screen-type="milestone" data-stage-idx="${idx}" data-hero-mode="false">
-        <div class="${layoutClass}">
-          <div class="collage-text-col">
-            <span class="collage-kicker">${escapeHtml(m.label)}</span>
-            <h2 class="collage-title">${escapeHtml(m.title)}</h2>
-            <p class="collage-desc">${escapeHtml(m.description)}</p>
-            ${m.quote ? `<p class="collage-quote">${escapeHtml(m.quote)}</p>` : ''}
-            ${renderOptionalAudio(m, false)}
-            ${renderOptionalVideoEmbed(m)}
-          </div>
-          <div class="collage-gallery" data-count="${countAttr}">
-            ${mediaHtml}
-          </div>
-        </div>
-      </section>
-    `;
-  }
+      // Nội suy an toàn 2 giá trị CSS (tránh trộn đơn vị px/% khi 1 giá trị bằng 0)
+      function lerpCssUnit(valA, valB, t, fallbackUnit) {
+        const a = parseCssValue(valA, 0, fallbackUnit || 'px');
+        const b = parseCssValue(valB, 0, fallbackUnit || 'px');
+        if (a.unit === b.unit) {
+          return `${(a.num + (b.num - a.num) * t).toFixed(2)}${a.unit}`;
+        }
+        if (a.num === 0) return `${(b.num * t).toFixed(2)}${b.unit}`;
+        if (b.num === 0) return `${(a.num * (1 - t)).toFixed(2)}${a.unit}`;
+        return `calc(${a.num * (1 - t)}${a.unit} + ${b.num * t}${b.unit})`;
+      }
 
-  function renderAll() {
-    applyContentTexts();
-    setupWelcomeHero();
-    renderTopTimeline();
-    dynamicMount.innerHTML = milestones.map((m, idx) => renderMilestoneSection(m, idx)).join('');
-    screens = Array.from(container.querySelectorAll('.journey-screen'));
-    milestoneEls = Array.from(dynamicMount.querySelectorAll('.journey-screen'));
-    measureNodeCenters();
-    attachImageFallbacks();
-  }
+      function buildCharStyleVars(m) {
+        const vars = [];
+        const s = Number(m.characterScale);
+        if (Number.isFinite(s) && s > 0) vars.push(`--char-scale:${s}`);
+        if (m.characterOffsetX !== undefined && m.characterOffsetX !== null && m.characterOffsetX !== '') {
+          const val = parseCssValue(m.characterOffsetX, 0, 'px');
+          vars.push(`--char-x:${val.num}${val.unit}`);
+        }
+        if (m.characterOffsetY !== undefined && m.characterOffsetY !== null && m.characterOffsetY !== '') {
+          const val = parseCssValue(m.characterOffsetY, 0, 'px');
+          vars.push(`--char-y:${val.num}${val.unit}`);
+        }
+        return vars.length ? ` style="${escapeHtml(vars.join(';'))}"` : '';
+      }
 
-  function measureNodeCenters() {
-    const buttons = horizontalNodesEl.querySelectorAll('.h-node-btn');
-    nodeCenters = Array.from(buttons).map((btn) => btn.offsetLeft + btn.offsetWidth / 2);
-  }
+      function setSafeUrl(el, rawUrl) {
+        if (!el || !rawUrl) return false;
+        const s = String(rawUrl).trim();
+        if (!s || /^javascript:/i.test(s)) return false;
+        el.setAttribute('src', s);
+        return true;
+      }
 
-  function setCssVarIfChanged(el, name, nextVal) {
-    let map = lastVarValues.get(el);
-    if (!map) {
-      map = Object.create(null);
-      lastVarValues.set(el, map);
-    }
-    if (map[name] === nextVal) return;
-    map[name] = nextVal;
-    el.style.setProperty(name, nextVal);
-  }
+      // =========================================================================
+      // ÁP DỤNG NỘI DUNG CHỮ TỪ content.js
+      // =========================================================================
+      function applyContentTexts() {
+        const w = content.welcome || {};
+        const tagEl = document.getElementById('welcomeTag');
+        const titleEl = document.getElementById('welcomeTitle');
+        const subEl = document.getElementById('welcomeSubtitle');
+        const startBtn = document.getElementById('startJourneyBtn');
+        const prevBtn = document.getElementById('welcomePanPrev');
+        const nextBtn = document.getElementById('welcomePanNext');
+        const viewportEl = document.getElementById('welcomeBgViewport');
 
-  function updateTrackFillSmooth(containerTop, tops) {
-    if (nodeCenters.length < 2 || milestoneEls.length < 2) return;
-    if (nodeCenters[0] === 0 && nodeCenters[1] === 0) measureNodeCenters();
-    if (nodeCenters[0] === nodeCenters[1]) return;
+        if (tagEl && w.tag) tagEl.textContent = w.tag;
+        if (titleEl && w.title) titleEl.textContent = w.title;
+        if (subEl && w.subtitle) subEl.textContent = w.subtitle;
+        if (startBtn && w.startButton) startBtn.textContent = w.startButton;
+        if (prevBtn && w.navPrevAria) prevBtn.setAttribute('aria-label', w.navPrevAria);
+        if (nextBtn && w.navNextAria) nextBtn.setAttribute('aria-label', w.navNextAria);
+        if (viewportEl && w.viewportAria) viewportEl.setAttribute('aria-label', w.viewportAria);
 
-    const relTops = tops.map((t) => t - containerTop);
-    const lastIdx = milestoneEls.length - 1;
-    let floatIdx = 0;
+        const tl = content.timeline || {};
+        if (topBar && tl.aria) topBar.setAttribute('aria-label', tl.aria);
+        if (horizontalNodesEl && tl.navAria) horizontalNodesEl.setAttribute('aria-label', tl.navAria);
 
-    if (relTops[0] >= 0) floatIdx = 0;
-    else if (relTops[lastIdx] <= 0) floatIdx = lastIdx;
-    else {
-      for (let i = 0; i < lastIdx; i++) {
-        if (relTops[i] <= 0 && relTops[i + 1] >= 0) {
-          floatIdx = i + clamp(-relTops[i] / Math.max(1, relTops[i + 1] - relTops[i]), 0, 1);
-          break;
+        const b = content.bgm || {};
+        const bgmLabel = document.getElementById('bgmLabel');
+        if (bgmBtn && b.toggleAria) bgmBtn.setAttribute('aria-label', b.toggleAria);
+        if (bgmLabel && !bgmBtn.classList.contains('is-playing') && b.off) bgmLabel.textContent = b.off;
+
+        const lb = content.lightbox || {};
+        if (lightboxModal && lb.dialogAria) lightboxModal.setAttribute('aria-label', lb.dialogAria);
+        if (lightboxClose && lb.closeAria) lightboxClose.setAttribute('aria-label', lb.closeAria);
+        if (lightboxPrev && lb.prevAria) lightboxPrev.setAttribute('aria-label', lb.prevAria);
+        if (lightboxNext && lb.nextAria) lightboxNext.setAttribute('aria-label', lb.nextAria);
+
+        const sb = content.screenBlocker || {};
+        const sbTitle = document.getElementById('screenBlockerTitle');
+        const sbDesc = document.getElementById('screenBlockerDesc');
+        const sbHint = document.getElementById('screenBlockerHint');
+        if (sbTitle && sb.title) sbTitle.textContent = sb.title;
+        if (sbDesc && sb.description) sbDesc.textContent = sb.description;
+        if (sbHint && sb.hint) sbHint.textContent = sb.hint;
+
+        const fin = content.finale || {};
+        const fIntroTag = document.getElementById('finaleIntroTag');
+        const fIntroTitle = document.getElementById('finaleIntroTitle');
+        const fIntroSub = document.getElementById('finaleIntroSubtitle');
+        const fEndTag = document.getElementById('finaleEndTag');
+        const fEndTitle = document.getElementById('finaleEndTitle');
+        const fEndSub = document.getElementById('finaleEndSubtitle');
+        const fHint = document.getElementById('finaleCreditsHint');
+
+        if (fIntroTag && fin.introTag) fIntroTag.textContent = fin.introTag;
+        if (fIntroTitle && fin.introTitle) fIntroTitle.textContent = fin.introTitle;
+        if (fIntroSub && fin.introSubtitle) fIntroSub.textContent = fin.introSubtitle;
+        if (fEndTag && fin.endTag) fEndTag.textContent = fin.endTag;
+        if (fEndTitle && fin.endTitle) fEndTitle.textContent = fin.endTitle;
+        if (fEndSub && fin.endSubtitle) fEndSub.textContent = fin.endSubtitle;
+        if (finaleCreditsSkipBtn && fin.skipCreditsBtn) finaleCreditsSkipBtn.textContent = fin.skipCreditsBtn;
+        if (fHint && fin.fastForwardHint) fHint.textContent = fin.fastForwardHint;
+
+        renderFinaleButtons();
+        setupFinaleBackground();
+      }
+
+      // =========================================================================
+      // CHẶN MÀN HÌNH DỌC & MÀN HÌNH NHỎ
+      // =========================================================================
+      function syncViewportBlocker() {
+        const minW = Math.max(320, Number(displayCfg.minWidth) || 960);
+        const minH = Math.max(320, Number(displayCfg.minHeight) || 540);
+        const blockPortrait = displayCfg.blockPortrait !== false;
+        const w = window.innerWidth || document.documentElement.clientWidth || 1280;
+        const h = window.innerHeight || document.documentElement.clientHeight || 720;
+        const isPortrait = blockPortrait && h > w;
+        const tooSmall = w < minW || h < minH;
+        const shouldBlock = isPortrait || tooSmall;
+
+        if (screenBlockerSizeBadge) {
+          const sb = content.screenBlocker || {};
+          screenBlockerSizeBadge.textContent =
+            `${sb.currentLabel || 'Hiện tại'}: ${w} × ${h} px · ${sb.minLabel || 'Tối thiểu'}: ${minW} × ${minH} px`;
+        }
+
+        const prevBlocked = isViewportBlocked;
+        isViewportBlocked = shouldBlock;
+        document.body.classList.toggle('is-viewport-blocked', shouldBlock);
+        if (screenBlockerEl) screenBlockerEl.setAttribute('aria-hidden', String(!shouldBlock));
+
+        if (shouldBlock && window.JourneyBGM) {
+          window.JourneyBGM.pauseAllNodeMedia();
+        } else if (prevBlocked && !shouldBlock) {
+          requestAnimationFrame(() => {
+            if (welcomePanApi) welcomePanApi.recalc();
+            measureNodeCenters();
+            runScrollFx();
+            syncMorphGroupStates();
+          });
         }
       }
-    }
 
-    const lo = Math.floor(floatIdx);
-    const hi = Math.min(lastIdx, Math.ceil(floatIdx));
-    const startCenter = nodeCenters[0];
-    const targetCenter = nodeCenters[lo] + (nodeCenters[hi] - nodeCenters[lo]) * (floatIdx - lo);
-    trackFillEl.classList.add('is-scrubbing');
-    trackFillEl.style.left = `${startCenter}px`;
-    trackFillEl.style.width = `${Math.max(0, targetCenter - startCenter).toFixed(1)}px`;
-  }
+      // =========================================================================
+      // WELCOME HERO (5 MẢNH X/Y/GAPS, 3 ẢNH LEFT-CENTER-RIGHT, HOẶC 21:9)
+      // =========================================================================
+      function setupWelcomeHero() {
+        const viewport = document.getElementById('welcomeBgViewport');
+        const track = document.getElementById('welcomeBgTrack');
+        const prevBtn = document.getElementById('welcomePanPrev');
+        const nextBtn = document.getElementById('welcomePanNext');
+        const controlsEl = document.getElementById('welcomeControls');
+        const progressEl = document.getElementById('welcomePanProgress');
+        const progressThumb = document.getElementById('welcomePanThumb');
+        if (!viewport || !track) return;
 
-  function runScrollFx() {
-    scrollFxRaf = null;
-    if (!screens.length) return;
+        const wText = content.welcome || {};
+        const PANORAMA_MIN_RATIO = 2.1;
+        const MAX_SPLIT_PANELS = 8;
 
-    const cRect = container.getBoundingClientRect();
-    const vh = Math.max(1, cRect.height);
-    const reduce = prefersReducedMotion();
-    const screenTops = screens.map((el) => el.getBoundingClientRect().top);
-    const milestoneTops = milestoneEls.map((el) => el.getBoundingClientRect().top);
+        const rawImages = (Array.isArray(welcomeCfg.images) ? welcomeCfg.images : [])
+          .map((item) => {
+            if (typeof item === 'string') return { src: item, name: '', caption: wText.defaultCaption || '' };
+            if (!item || !item.src) return null;
+            return { src: item.src, name: item.name || '', caption: item.caption || wText.defaultCaption || '' };
+          })
+          .filter(Boolean);
 
-    for (let i = 0; i < screens.length; i++) {
-      const el = screens[i];
-      const rawP = (screenTops[i] - cRect.top) / vh;
-      const p = clamp(rawP, -1.2, 1.2);
+        const useSplitPanels = welcomeCfg.splitPanels !== false;
+        const splitOffsetMode = welcomeCfg.splitOffsetMode === 'window' ? 'window' : 'strip';
 
-      if (reduce) {
-        el.classList.remove('has-scroll-fx');
-        continue;
-      }
-
-      if (el.id === 'node-intro') {
-        if (isWelcomeDismissed) continue;
-        setCssVarIfChanged(el, '--welcome-p', clamp(rawP, -1, 0).toFixed(3));
-      } else if (el.classList.contains('screen-hero-magazine') || el.classList.contains('screen-hero-classic')) {
-        setCssVarIfChanged(el, '--p', p.toFixed(3));
-      } else if (el.classList.contains('screen-hero-cinema')) {
-        el.classList.add('has-scroll-fx');
-        const t = clamp((0.85 - Math.abs(rawP)) / (0.85 - 0.12), 0, 1);
-        const open = t * t * (3 - 2 * t);
-        const textT = clamp((open - 0.25) / 0.75, 0, 1);
-        setCssVarIfChanged(el, '--cinema-open', open.toFixed(3));
-        setCssVarIfChanged(el, '--cinema-text-op', textT.toFixed(3));
-        setCssVarIfChanged(el, '--cinema-text-scale', (0.94 + textT * 0.06).toFixed(3));
-      }
-    }
-
-    if (topBar.classList.contains('is-visible')) {
-      updateTrackFillSmooth(cRect.top, milestoneTops);
-    }
-  }
-
-  function scheduleScrollFx() {
-    if (scrollFxRaf === null) scrollFxRaf = requestAnimationFrame(runScrollFx);
-  }
-
-  function updateTrackFillPosition(activeStageIdx) {
-    measureNodeCenters();
-    if (nodeCenters.length < 2) {
-      trackFillEl.style.width = '0px';
-      return;
-    }
-    const startCenter = nodeCenters[0];
-    trackFillEl.classList.remove('is-scrubbing');
-    trackFillEl.style.left = `${startCenter}px`;
-    if (activeStageIdx <= 0) {
-      trackFillEl.style.width = '0px';
-      return;
-    }
-    const activeCenter = nodeCenters[Math.min(activeStageIdx, nodeCenters.length - 1)];
-    trackFillEl.style.width = `${Math.max(0, activeCenter - startCenter)}px`;
-  }
-
-  function updateTimelineUI(activeStageIdx, isHeroMode) {
-    if (activeStageIdx === null || activeStageIdx === undefined || Number.isNaN(activeStageIdx)) {
-      topBar.classList.remove('is-visible');
-      topBar.classList.add('is-hidden');
-      if (bgmBtn) bgmBtn.classList.remove('is-compact');
-      return;
-    }
-
-    topBar.classList.remove('is-hidden');
-    topBar.classList.add('is-visible');
-    topBar.classList.toggle('is-hero-mode', Boolean(isHeroMode));
-    if (bgmBtn) bgmBtn.classList.add('is-compact');
-
-    const total = milestones.length;
-    const currentItem = milestones[activeStageIdx];
-    if (currentItem) {
-      stageBadgeEl.textContent = `${currentItem.label} / ${String(total).padStart(2, '0')}`;
-    }
-
-    horizontalNodesEl.querySelectorAll('.h-node-btn').forEach((btn) => {
-      const idx = Number(btn.dataset.stageIdx);
-      const isActive = idx === activeStageIdx;
-      btn.classList.toggle('is-active', isActive);
-      btn.classList.toggle('is-passed', idx < activeStageIdx);
-      if (isActive) btn.setAttribute('aria-current', 'step');
-      else btn.removeAttribute('aria-current');
-    });
-
-    updateTrackFillPosition(activeStageIdx);
-  }
-
-  function activateScreen(el) {
-    if (!el) return;
-    const nextIdx = screens.indexOf(el);
-    if (nextIdx !== -1 && nextIdx !== currentScreenIdx) {
-      currentScreenIdx = nextIdx;
-      if (window.JourneyBGM) window.JourneyBGM.pauseAllNodeMedia();
-    }
-    el.classList.add('is-active');
-    if (el.dataset.screenType === 'milestone') {
-      updateTimelineUI(Number(el.dataset.stageIdx), el.dataset.heroMode === 'true');
-    } else {
-      updateTimelineUI(null, false);
-      if (el === finaleSection && !isScreenBlocked) {
-        startFinaleSequence();
-      }
-    }
-  }
-
-  function syncActiveFromRatios() {
-    let bestEl = null;
-    let bestScore = 0;
-    ratios.forEach((score, el) => {
-      if (score > bestScore) {
-        bestScore = score;
-        bestEl = el;
-      }
-    });
-    if (bestEl && bestScore >= 0.25) activateScreen(bestEl);
-  }
-
-  function cancelGlide(keepJumpState) {
-    if (glideRafId !== null) {
-      cancelAnimationFrame(glideRafId);
-      glideRafId = null;
-    }
-    container.classList.remove('is-gliding');
-    if (!keepJumpState && isJumping) {
-      isJumping = false;
-      jumpTargetEl = null;
-      trackFillEl.classList.remove('is-scrubbing');
-      syncActiveFromRatios();
-    }
-  }
-
-  function smoothGlideTo(targetEl, onComplete) {
-    cancelGlide(true);
-    const startTop = container.scrollTop;
-    const targetTop = Math.max(
-      0,
-      startTop + (targetEl.getBoundingClientRect().top - container.getBoundingClientRect().top)
-    );
-    const dist = targetTop - startTop;
-
-    if (Math.abs(dist) < 2 || prefersReducedMotion()) {
-      container.scrollTop = targetTop;
-      runScrollFx();
-      if (onComplete) onComplete();
-      return;
-    }
-
-    const steps = Math.abs(dist) / Math.max(1, container.clientHeight);
-    const duration = Math.min(900, Math.max(480, 400 + steps * 70));
-    const startTime = performance.now();
-    container.classList.add('is-gliding');
-
-    function frame(now) {
-      const t = clamp((now - startTime) / duration, 0, 1);
-      const eased = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
-      container.scrollTop = startTop + dist * eased;
-      runScrollFx();
-
-      if (t < 1) glideRafId = requestAnimationFrame(frame);
-      else {
-        glideRafId = null;
-        container.scrollTop = targetTop;
-        container.classList.remove('is-gliding');
-        runScrollFx();
-        if (onComplete) onComplete();
-      }
-    }
-
-    glideRafId = requestAnimationFrame(frame);
-  }
-
-  function scrollToScreen(screenEl, stageIdxOverride, opts) {
-    if (!screenEl) return;
-    const targetIdx = screens.indexOf(screenEl);
-    const isSwitching = targetIdx !== -1 && targetIdx !== currentScreenIdx;
-    if (targetIdx > 0 || (typeof stageIdxOverride === 'number' && stageIdxOverride >= 0)) {
-      setWelcomeLocked(false);
-    }
-    if (targetIdx !== -1) currentScreenIdx = targetIdx;
-
-    screenEl.querySelectorAll('img[loading="lazy"]').forEach((img) => { img.loading = 'eager'; });
-
-    isJumping = true;
-    jumpTargetEl = screenEl;
-    if (isSwitching && window.JourneyBGM) window.JourneyBGM.pauseAllNodeMedia();
-
-    if (typeof stageIdxOverride === 'number') {
-      updateTimelineUI(stageIdxOverride, screenEl.dataset.heroMode === 'true');
-    } else if (screenEl.dataset.screenType === 'milestone') {
-      updateTimelineUI(Number(screenEl.dataset.stageIdx), screenEl.dataset.heroMode === 'true');
-    } else {
-      updateTimelineUI(null, false);
-    }
-
-    smoothGlideTo(screenEl, () => {
-      isJumping = false;
-      jumpTargetEl = null;
-      if (opts && opts.dismissWelcomeOnArrive && lockWelcomeOneWay) {
-        dismissWelcomeHard();
-        container.classList.add('is-gliding');
-        container.scrollTop = 0;
-        void container.offsetHeight;
-        container.classList.remove('is-gliding');
-        currentScreenIdx = screens.indexOf(screenEl);
-        screens.forEach((s) => ratios.set(s, s === screenEl ? 1 : 0));
-      }
-      activateScreen(screenEl);
-      if (opts && opts.relockWelcome && targetIdx === 0 && lockWelcomeEnabled) {
-        setWelcomeLocked(true);
-      }
-      runScrollFx();
-    });
-  }
-
-  function setupCinemaParallax() {
-    if (prefersReducedMotion()) return;
-    dynamicMount.querySelectorAll('.screen-hero-cinema').forEach((cinemaEl) => {
-      const layer = cinemaEl.querySelector('.cinema-parallax-layer');
-      if (!layer) return;
-      let rafId = null;
-      let targetX = 0;
-      let targetY = 0;
-
-      const apply = () => {
-        rafId = null;
-        layer.style.transform = `translate3d(${targetX.toFixed(1)}px, ${targetY.toFixed(1)}px, 0) scale(1.06)`;
-      };
-
-      cinemaEl.addEventListener('mousemove', (e) => {
-        const rect = cinemaEl.getBoundingClientRect();
-        targetX = -((e.clientX - rect.left) / Math.max(1, rect.width) - 0.5) * 24;
-        targetY = -((e.clientY - rect.top) / Math.max(1, rect.height) - 0.5) * 18;
-        if (rafId === null) rafId = requestAnimationFrame(apply);
-      });
-
-      cinemaEl.addEventListener('mouseleave', () => {
-        targetX = 0;
-        targetY = 0;
-        if (rafId === null) rafId = requestAnimationFrame(apply);
-      });
-    });
-  }
-
-  function bindEvents() {
-    // Chuyển nhanh đến chặng tương ứng khi bấm nút tròn trên thanh timeline
-    if (horizontalNodesEl) {
-      horizontalNodesEl.addEventListener('click', (e) => {
-        const btn = e.target.closest('.h-node-btn');
-        if (!btn) return;
-        const target = document.getElementById(btn.dataset.targetId);
-        if (target) scrollToScreen(target, Number(btn.dataset.stageIdx));
-      });
-    }
-
-    // Chạy hiệu ứng mở màn đồng bộ 5 mảnh -> Chặng 01 khi bấm "Bắt đầu hành trình"
-    const startBtn = document.getElementById('startJourneyBtn');
-    if (startBtn) {
-      startBtn.addEventListener('click', () => {
-        if (isScreenBlocked || isNetflixIntroPlaying) return;
-        const first = milestones[0] && document.getElementById(`node-${milestones[0].id}`);
-        if (first) playNetflixIntro(first);
-      });
-    }
-
-    if (finaleButtonsRow) {
-      finaleButtonsRow.addEventListener('click', (e) => {
-        const btn = e.target.closest('button[data-finale-action]');
-        if (!btn) return;
-        const action = btn.dataset.finaleAction;
-        if (action === 'replay') {
-          if (lockWelcomeOneWay) restoreWelcomeFromReplay();
-          else scrollToScreen(screens[0], null, { relockWelcome: true });
-        } else if (action === 'replayCredits') {
-          startFinaleCreditsPhase();
+        function clampSplitCount(val) {
+          const n = Math.round(Number(val));
+          if (!Number.isFinite(n)) return 5;
+          return Math.max(1, Math.min(MAX_SPLIT_PANELS, n));
         }
-      });
-    }
 
-    if (finaleSkipBtn) {
-      finaleSkipBtn.addEventListener('click', () => advanceFinalePhase());
-    }
+        const rawWeights = Array.isArray(welcomeCfg.splitWeights)
+          ? welcomeCfg.splitWeights.map(Number).filter((w) => Number.isFinite(w) && w > 0)
+          : [];
+        const hasExplicitCount = welcomeCfg.splitCount !== undefined && welcomeCfg.splitCount !== null && welcomeCfg.splitCount !== '';
+        const defaultCount = hasExplicitCount
+          ? clampSplitCount(welcomeCfg.splitCount)
+          : (rawWeights.length >= 1 ? clampSplitCount(rawWeights.length) : 5);
 
-    if (finaleCreditsViewport) {
-      const speedUp = () => setCreditsSpeedMultiplier(3);
-      const speedNormal = () => setCreditsSpeedMultiplier(1);
-      finaleCreditsViewport.addEventListener('pointerdown', speedUp);
-      window.addEventListener('pointerup', speedNormal);
-      window.addEventListener('pointercancel', speedNormal);
-      finaleCreditsViewport.addEventListener('pointerleave', speedNormal);
-    }
+        function resolveWeights(count) {
+          const safe = clampSplitCount(count);
+          return rawWeights.length === safe ? rawWeights : Array(safe).fill(1);
+        }
 
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const vh = Math.max(1, container.clientHeight);
-        entries.forEach((entry) => {
-          if (entry.target.id === 'node-intro' && isWelcomeDismissed) {
-            ratios.set(entry.target, 0);
-            return;
+        const staticWeights = resolveWeights(defaultCount);
+        const cfgDefaultGap = Number.isFinite(Number(welcomeCfg.splitGap)) ? Math.max(0, Number(welcomeCfg.splitGap)) : 8;
+        const rawGaps = Array.isArray(welcomeCfg.splitGaps)
+          ? welcomeCfg.splitGaps.map((g) => (Number.isFinite(Number(g)) ? Math.max(0, Number(g)) : cfgDefaultGap))
+          : [];
+        const rawOffsets = Array.isArray(welcomeCfg.splitOffsets) ? welcomeCfg.splitOffsets : [];
+        const cfgRadius = Number.isFinite(Number(welcomeCfg.splitRadius)) ? Math.max(0, Number(welcomeCfg.splitRadius)) : 18;
+        const cfgPadY = Number.isFinite(Number(welcomeCfg.splitPadY)) ? Math.max(0, Number(welcomeCfg.splitPadY)) : 18;
+
+        if (introEl && welcomeCfg.splitGapColor) {
+          introEl.style.setProperty('--welcome-gutter', String(welcomeCfg.splitGapColor));
+        }
+
+        function resolveGaps(count, scaleFactor) {
+          const needed = Math.max(0, count - 1);
+          const gaps = [];
+          for (let i = 0; i < needed; i++) {
+            const base = i < rawGaps.length ? rawGaps[i] : cfgDefaultGap;
+            gaps.push(Math.max(0, Math.round(base * scaleFactor)));
           }
-          const visibleRatio = entry.intersectionRatio;
-          const visibleViewportFrac = entry.intersectionRect ? entry.intersectionRect.height / vh : 0;
-          ratios.set(entry.target, Math.max(visibleRatio, visibleViewportFrac));
+          return gaps;
+        }
 
-          if (visibleRatio >= 0.32 || visibleViewportFrac >= 0.42) {
-            if (!isJumping || entry.target === jumpTargetEl) entry.target.classList.add('is-active');
-          } else if (!entry.isIntersecting && entry.target.id !== 'node-intro') {
-            entry.target.classList.remove('is-active');
-            if (entry.target === finaleSection) {
-              resetFinaleSequence();
+        function resolveOffsetFor(idx, scaleFactor) {
+          const item = rawOffsets[idx];
+          if (!item || typeof item !== 'object') return { x: 0, y: 0 };
+          const x = Number.isFinite(Number(item.x)) ? Math.round(Number(item.x) * scaleFactor) : 0;
+          const y = Number.isFinite(Number(item.y)) ? Math.round(Number(item.y) * scaleFactor) : 0;
+          return { x, y };
+        }
+
+        function getSplitMetrics(totalW, panelCount) {
+          const refW = Math.max(1, totalW || window.innerWidth || 1280);
+          const scaleFactor = clamp(refW / 1440, 0.72, 1.0);
+          const gaps = resolveGaps(panelCount, scaleFactor);
+          const padX = Math.max(4, Math.round(cfgDefaultGap * scaleFactor));
+          const padY = Math.max(6, Math.round(cfgPadY * scaleFactor));
+          const sumGaps = gaps.reduce((a, b) => a + b, 0);
+          const approxPaneW = (Math.max(1, totalW) - padX * 2 - sumGaps) / Math.max(1, panelCount);
+          const maxNiceRadius = Math.max(4, Math.floor(approxPaneW * 0.28));
+          const radius = panelCount >= 2 ? Math.min(Math.round(cfgRadius * scaleFactor), maxNiceRadius) : cfgRadius;
+          return { gaps, padX, padY, radius, scaleFactor };
+        }
+
+        function computeSplitLayout(totalW, totalH, weights, gaps, padX, padY) {
+          const count = weights.length;
+          const sumGaps = gaps.reduce((a, b) => a + b, 0);
+          const innerW = Math.max(count, Math.round(totalW) - padX * 2 - sumGaps);
+          const innerH = Math.max(10, Math.round(totalH) - padY * 2);
+          const weightSum = weights.reduce((a, b) => a + b, 0) || count;
+
+          const widths = weights.map((w) => Math.max(1, Math.floor((innerW * w) / weightSum)));
+          let rem = innerW - widths.reduce((a, b) => a + b, 0);
+          let cursor = 0;
+          while (rem > 0) {
+            widths[cursor % count] += 1;
+            rem--;
+            cursor++;
+          }
+
+          let x = padX;
+          return widths.map((w, idx) => {
+            const pane = { left: x, top: padY, width: w, height: innerH };
+            x += w + (idx < gaps.length ? gaps[idx] : 0);
+            return pane;
+          });
+        }
+
+        function buildSplitStripHtml(src, altText, count) {
+          const safeCount = clampSplitCount(count);
+          const staggerStep = safeCount >= 5 ? '0.06s' : '0.07s';
+          const panes = [];
+          for (let i = 0; i < safeCount; i++) {
+            const enterDir = i % 2 === 0 ? 'from-down' : 'from-up';
+            panes.push(`
+              <div class="welcome-split-pane ${enterDir}" data-split-idx="${i}" style="--split-i:${i};">
+                <img src="${escapeHtml(src)}" alt="${escapeHtml(i === 0 ? altText : '')}"${i === 0 ? '' : ' aria-hidden="true"'} data-welcome-managed="1" loading="eager" decoding="async" draggable="false" />
+              </div>
+            `);
+          }
+          return `<div class="welcome-split-strip" style="--split-step:${staggerStep};">${panes.join('')}</div>`;
+        }
+
+        function applySplitStripLayout(stripEl, totalW, totalH, weights) {
+          if (!stripEl) return;
+          const { gaps, padX, padY, radius, scaleFactor } = getSplitMetrics(totalW, weights.length);
+          viewport.style.setProperty('--split-radius', `${radius}px`);
+          const safeW = Math.max(1, Math.round(totalW));
+          const safeH = Math.max(1, Math.round(totalH));
+          stripEl.style.width = `${safeW}px`;
+          stripEl.style.height = `${safeH}px`;
+
+          const panes = computeSplitLayout(safeW, safeH, weights, gaps, padX, padY);
+          stripEl.dataset.gaps = JSON.stringify(gaps);
+          stripEl.dataset.radius = String(radius);
+
+          stripEl.querySelectorAll('.welcome-split-pane').forEach((paneEl, i) => {
+            const geom = panes[i];
+            if (!geom) return;
+            const off = resolveOffsetFor(i, scaleFactor);
+            paneEl.style.left = `${geom.left}px`;
+            paneEl.style.top = `${geom.top}px`;
+            paneEl.style.width = `${geom.width}px`;
+            paneEl.style.height = `${geom.height}px`;
+            paneEl.style.setProperty('--off-x', `${off.x}px`);
+            paneEl.style.setProperty('--off-y', `${off.y}px`);
+            paneEl.dataset.offX = String(off.x);
+            paneEl.dataset.offY = String(off.y);
+
+            const img = paneEl.querySelector('img');
+            if (img) {
+              const imgShiftX = splitOffsetMode === 'window' ? -off.x : 0;
+              const imgShiftY = splitOffsetMode === 'window' ? -off.y : 0;
+              img.style.left = `${-geom.left + imgShiftX}px`;
+              img.style.top = `${-geom.top + imgShiftY}px`;
+              img.style.width = `${safeW}px`;
+              img.style.height = `${safeH}px`;
+            }
+          });
+        }
+
+        function extractFileName(item) {
+          if (item.name) return String(item.name);
+          if (/^data:/i.test(String(item.src || ''))) return '';
+          const clean = String(item.src || '').split(/[?#]/)[0];
+          const last = clean.split('/').pop() || '';
+          try { return decodeURIComponent(last); } catch (_e) { return last; }
+        }
+
+        function detectPanelSlot(fileName) {
+          const base = String(fileName || '').replace(/\.[^.]+$/, '').toLowerCase();
+          const hasLeft = /(^|[^a-z0-9])left([^a-z0-9]|$)/.test(base);
+          const hasCenter = /(^|[^a-z0-9])(center|centre|mid|middle)([^a-z0-9]|$)/.test(base);
+          const hasRight = /(^|[^a-z0-9])right([^a-z0-9]|$)/.test(base);
+          if (Number(hasLeft) + Number(hasCenter) + Number(hasRight) !== 1) return null;
+          if (hasLeft) return 'left';
+          if (hasCenter) return 'center';
+          return 'right';
+        }
+
+        function getOrderedThreePanels(list) {
+          if (list.length !== 3) return null;
+          const slots = { left: null, center: null, right: null };
+          for (const item of list) {
+            const slot = detectPanelSlot(extractFileName(item));
+            if (!slot || slots[slot]) return null;
+            slots[slot] = item;
+          }
+          return slots.left && slots.center && slots.right ? [slots.left, slots.center, slots.right] : null;
+        }
+
+        function isUltrawide(imgEl) {
+          return Boolean(imgEl && imgEl.naturalWidth && imgEl.naturalHeight && (imgEl.naturalWidth / imgEl.naturalHeight) >= PANORAMA_MIN_RATIO);
+        }
+
+        let mode = 'static';
+        let isPanEnabled = false;
+        let lightboxItems = rawImages.length
+          ? rawImages
+          : [{ src: window.JOURNEY_FALLBACK_IMG, caption: wText.defaultCaption || '' }];
+        let activePanel = 0;
+        let panelRestingX = [0, 0, 0];
+        let currentX = 0;
+        let minX = 0;
+        let maxX = 0;
+        let viewportW = viewport.clientWidth || window.innerWidth;
+        let viewportH = viewport.clientHeight || window.innerHeight;
+        let panoramaRatio = 0;
+        let panoramaWeights = [];
+        let suppressClick = false;
+        let suppressTimer = null;
+
+        function setTrackX(x, instant, keepInstant) {
+          if (instant) track.classList.add('is-instant');
+          else track.classList.remove('is-instant');
+          currentX = x;
+          track.style.transform = `translate3d(${x.toFixed(1)}px, 0, 0)`;
+          if (instant && !keepInstant) {
+            void track.offsetWidth;
+            track.classList.remove('is-instant');
+          }
+        }
+
+        function updatePanUI() {
+          viewport.classList.toggle('is-pannable', isPanEnabled);
+          if (controlsEl) controlsEl.classList.toggle('is-hidden', mode !== 'panorama' || !isPanEnabled);
+          if (prevBtn) prevBtn.classList.toggle('is-hidden', !isPanEnabled);
+          if (nextBtn) nextBtn.classList.toggle('is-hidden', !isPanEnabled);
+          if (progressEl) progressEl.classList.toggle('is-hidden', mode !== 'panorama' || !isPanEnabled);
+
+          if (!isPanEnabled) return;
+          if (mode === 'three-panel') {
+            if (prevBtn) prevBtn.disabled = activePanel <= 0;
+            if (nextBtn) nextBtn.disabled = activePanel >= 2;
+          } else if (mode === 'panorama') {
+            if (prevBtn) prevBtn.disabled = currentX >= maxX - 4;
+            if (nextBtn) nextBtn.disabled = currentX <= minX + 4;
+            if (progressThumb) {
+              const span = Math.max(1, maxX - minX);
+              const ratio = clamp((maxX - currentX) / span, 0, 1);
+              progressThumb.style.transform = `translateX(${(ratio * ((100 / 38 - 1) * 100)).toFixed(1)}%)`;
             }
           }
+        }
+
+        function syncThreeCards() {
+          track.querySelectorAll('.welcome-split-card').forEach((card, i) => {
+            card.classList.toggle('is-center-card', i === activePanel);
+          });
+        }
+
+        function goToPanel(idx, instant) {
+          if (mode !== 'three-panel') return;
+          activePanel = clamp(idx, 0, 2);
+          viewportW = viewport.clientWidth || window.innerWidth;
+          syncThreeCards();
+          setTrackX(panelRestingX[activePanel] ?? -activePanel * viewportW, Boolean(instant));
+          updatePanUI();
+        }
+
+        function recalcLayout(preserveRatio) {
+          viewportW = viewport.clientWidth || window.innerWidth;
+          viewportH = viewport.clientHeight || window.innerHeight;
+
+          if (mode === 'three-panel') {
+            if (useSplitPanels) {
+              const { gaps, padY, radius } = getSplitMetrics(viewportW, 3);
+              const gap = gaps[0] !== undefined ? gaps[0] : cfgDefaultGap;
+              viewport.style.setProperty('--split-radius', `${radius}px`);
+              const peek = Math.round(clamp(viewportW * 0.078, 28, 118));
+              const cardW = Math.max(120, Math.round(viewportW - peek * 2 - gap * 2));
+              const cardH = Math.max(120, Math.round(viewportH - padY * 2));
+              const totalTrackW = gap * 2 + cardW * 3 + gap * 2;
+
+              track.style.width = `${totalTrackW}px`;
+              track.style.padding = `${padY}px ${gap}px`;
+              track.style.gap = `${gap}px`;
+              track.querySelectorAll('.welcome-split-card').forEach((card) => {
+                card.style.width = `${cardW}px`;
+                card.style.height = `${cardH}px`;
+                card.style.flex = `0 0 ${cardW}px`;
+              });
+
+              panelRestingX = [0, Math.round((viewportW - totalTrackW) / 2), Math.round(viewportW - totalTrackW)];
+              maxX = panelRestingX[0];
+              minX = panelRestingX[2];
+            } else {
+              track.style.width = '';
+              track.style.padding = '';
+              track.style.gap = '';
+              panelRestingX = [0, -viewportW, -2 * viewportW];
+              maxX = 0;
+              minX = -2 * viewportW;
+            }
+            isPanEnabled = true;
+            syncThreeCards();
+            setTrackX(panelRestingX[activePanel], true);
+          } else if (mode === 'panorama') {
+            track.style.width = '';
+            track.style.padding = '';
+            track.style.gap = '';
+            const stripEl = track.querySelector('.welcome-split-strip');
+            let renderedW = viewportW;
+            if (useSplitPanels && stripEl && panoramaRatio > 0) {
+              renderedW = Math.max(viewportW, Math.round(viewportH * panoramaRatio));
+              applySplitStripLayout(stripEl, renderedW, viewportH, panoramaWeights);
+            } else {
+              const pImg = track.querySelector('.welcome-panorama-img');
+              renderedW = pImg ? pImg.getBoundingClientRect().width : viewportW;
+            }
+            const overflow = Math.max(0, renderedW - viewportW);
+            if (overflow > 4) {
+              const oldSpan = maxX - minX;
+              const prevProgress = preserveRatio && oldSpan > 0 ? (maxX - currentX) / oldSpan : 0.5;
+              minX = -overflow;
+              maxX = 0;
+              isPanEnabled = true;
+              setTrackX(-overflow * clamp(prevProgress, 0, 1), true);
+            } else {
+              minX = 0;
+              maxX = 0;
+              isPanEnabled = false;
+              setTrackX(0, true);
+            }
+          } else {
+            track.style.width = '';
+            track.style.padding = '';
+            track.style.gap = '';
+            const stripEl = track.querySelector('.welcome-split-strip');
+            if (useSplitPanels && stripEl) {
+              applySplitStripLayout(stripEl, viewportW, viewportH, staticWeights);
+            }
+            minX = 0;
+            maxX = 0;
+            isPanEnabled = false;
+            setTrackX(0, true);
+          }
+          updatePanUI();
+        }
+
+        function renderStaticFallback(caption) {
+          mode = 'static';
+          isPanEnabled = false;
+          track.className = 'welcome-bg-track mode-static';
+          track.innerHTML = `
+            <div class="welcome-bg-panel">
+              <img src="${escapeHtml(window.JOURNEY_FALLBACK_IMG)}" alt="${escapeHtml(caption)}" data-welcome-managed="1" data-fallback-applied="1" loading="eager" decoding="async" draggable="false" />
+            </div>
+          `;
+          recalcLayout(false);
+        }
+
+        const orderedThree = getOrderedThreePanels(rawImages);
+        if (orderedThree) {
+          mode = 'three-panel';
+          isPanEnabled = true;
+          lightboxItems = orderedThree;
+          activePanel = 1;
+          track.className = useSplitPanels ? 'welcome-bg-track mode-three-panel mode-three-panel-split' : 'welcome-bg-track mode-three-panel';
+          track.innerHTML = orderedThree
+            .map((item, idx) => `
+              <div class="${useSplitPanels ? 'welcome-split-card' : 'welcome-bg-panel'}" data-panel-idx="${idx}" style="--split-i:${idx};">
+                <img src="${escapeHtml(item.src)}" alt="${escapeHtml(item.caption)}" loading="eager" decoding="async" draggable="false" />
+              </div>
+            `)
+            .join('');
+          recalcLayout(false);
+        } else {
+          const primary = rawImages[0] || {
+            src: window.JOURNEY_FALLBACK_IMG,
+            name: '',
+            caption: wText.defaultCaption || 'Ảnh mở đầu hành trình'
+          };
+          mode = 'static';
+          isPanEnabled = false;
+          lightboxItems = rawImages.length ? rawImages : [primary];
+
+          if (useSplitPanels) {
+            track.className = 'welcome-bg-track mode-static-split';
+            track.innerHTML = buildSplitStripHtml(primary.src, primary.caption, staticWeights.length);
+          } else {
+            track.className = 'welcome-bg-track mode-static';
+            track.innerHTML = `
+              <div class="welcome-bg-panel">
+                <img src="${escapeHtml(primary.src)}" alt="${escapeHtml(primary.caption)}" data-welcome-managed="1" loading="eager" decoding="async" draggable="false" />
+              </div>
+            `;
+          }
+
+          const probeImg = track.querySelector('img');
+          let evaluated = false;
+          const evaluateRatio = () => {
+            if (evaluated || !probeImg) return;
+            evaluated = true;
+            if (isUltrawide(probeImg)) {
+              mode = 'panorama';
+              panoramaRatio = probeImg.naturalWidth / probeImg.naturalHeight;
+              if (useSplitPanels) {
+                const estW = (viewport.clientHeight || window.innerHeight) * panoramaRatio;
+                const hasCustomPano = welcomeCfg.panoramaSplitCount !== undefined && welcomeCfg.panoramaSplitCount !== null && welcomeCfg.panoramaSplitCount !== '';
+                const panoCount = hasCustomPano
+                  ? clampSplitCount(welcomeCfg.panoramaSplitCount)
+                  : clamp(Math.round(estW / Math.max(1, (viewport.clientWidth || window.innerWidth) * 0.44)), 3, 5);
+                panoramaWeights = Array(panoCount).fill(1);
+                track.className = 'welcome-bg-track mode-panorama mode-panorama-split';
+                track.innerHTML = buildSplitStripHtml(primary.src, primary.caption, panoCount);
+                recalcLayout(false);
+              } else {
+                track.className = 'welcome-bg-track mode-panorama';
+                probeImg.className = 'welcome-panorama-img';
+                requestAnimationFrame(() => recalcLayout(false));
+              }
+            } else {
+              mode = 'static';
+              recalcLayout(false);
+            }
+          };
+
+          if (probeImg) {
+            probeImg.addEventListener('load', evaluateRatio);
+            probeImg.addEventListener('error', () => renderStaticFallback(primary.caption));
+            if (probeImg.complete && probeImg.naturalWidth > 0) evaluateRatio();
+          }
+          if (!evaluated) recalcLayout(false);
+        }
+
+        function openCurrentLightbox(triggerEl) {
+          openLightboxWithItems(lightboxItems, mode === 'three-panel' ? activePanel : 0, triggerEl);
+        }
+
+        function stepPan(direction) {
+          if (!isPanEnabled) return;
+          if (mode === 'three-panel') {
+            goToPanel(activePanel + direction, false);
+          } else if (mode === 'panorama') {
+            const step = Math.max(180, viewportW * 0.55);
+            setTrackX(clamp(currentX - direction * step, minX, maxX), false);
+            updatePanUI();
+          }
+        }
+
+        if (prevBtn && !prevBtn.dataset.bound) {
+          prevBtn.dataset.bound = '1';
+          prevBtn.addEventListener('click', () => stepPan(-1));
+        }
+        if (nextBtn && !nextBtn.dataset.bound) {
+          nextBtn.dataset.bound = '1';
+          nextBtn.addEventListener('click', () => stepPan(1));
+        }
+
+        let pointerActive = false;
+        let pointerId = null;
+        let startX = 0;
+        let startY = 0;
+        let startTrackX = 0;
+        let lastX = 0;
+        let lastTs = 0;
+        let velocityX = 0;
+        let gestureAxis = null;
+
+        viewport.addEventListener('pointerdown', (e) => {
+          if (e.pointerType === 'mouse' && e.button !== 0) return;
+          pointerActive = true;
+          pointerId = e.pointerId;
+          startX = e.clientX;
+          startY = e.clientY;
+          lastX = e.clientX;
+          lastTs = performance.now();
+          velocityX = 0;
+          startTrackX = currentX;
+          gestureAxis = null;
         });
-        if (isJumping || isNetflixIntroPlaying || isWelcomeLocked) return;
-        syncActiveFromRatios();
-      },
-      { root: container, threshold: [0, 0.01, 0.15, 0.32, 0.45, 0.6, 0.8] }
-    );
 
-    screens.forEach((s) => {
-      ratios.set(s, s.id === 'node-intro' ? 1 : 0);
-      observer.observe(s);
-    });
+        viewport.addEventListener('pointermove', (e) => {
+          if (!pointerActive || e.pointerId !== pointerId || !isPanEnabled) return;
+          const dx = e.clientX - startX;
+          const dy = e.clientY - startY;
+          if (gestureAxis === null && Math.hypot(dx, dy) > 6) {
+            if (Math.abs(dx) > Math.abs(dy) * 1.15) {
+              gestureAxis = 'x';
+              suppressClick = true;
+              clearTimeout(suppressTimer);
+              viewport.classList.add('is-dragging');
+              if (viewport.setPointerCapture) {
+                try { viewport.setPointerCapture(e.pointerId); } catch (_) {}
+              }
+            } else {
+              gestureAxis = 'y';
+              pointerActive = false;
+              pointerId = null;
+              return;
+            }
+          }
+          if (gestureAxis !== 'x') return;
+          if (e.cancelable) e.preventDefault();
+          const now = performance.now();
+          velocityX = (e.clientX - lastX) / Math.max(1, now - lastTs);
+          lastX = e.clientX;
+          lastTs = now;
+          let nextX = startTrackX + dx;
+          if (nextX > maxX) nextX = maxX + (nextX - maxX) * 0.22;
+          else if (nextX < minX) nextX = minX + (nextX - minX) * 0.22;
+          setTrackX(nextX, true, true);
+          if (mode === 'panorama') updatePanUI();
+        });
 
-    container.addEventListener('scroll', () => {
-      if (isWelcomeLocked && container.scrollTop !== 0) {
+        function onPointerEnd(e) {
+          if (!pointerActive || e.pointerId !== pointerId) return;
+          const wasDrag = gestureAxis === 'x';
+          const dx = e.clientX - startX;
+          pointerActive = false;
+          pointerId = null;
+          gestureAxis = null;
+          viewport.classList.remove('is-dragging');
+          if (viewport.releasePointerCapture) {
+            try { viewport.releasePointerCapture(e.pointerId); } catch (_) {}
+          }
+          if (!wasDrag) return;
+          if (track.classList.contains('is-instant')) {
+            void track.offsetWidth;
+            track.classList.remove('is-instant');
+          }
+          if (mode === 'three-panel') {
+            const threshold = Math.min(85, viewportW * 0.16);
+            if (dx < -threshold || velocityX < -0.45) goToPanel(activePanel + 1, false);
+            else if (dx > threshold || velocityX > 0.45) goToPanel(activePanel - 1, false);
+            else goToPanel(activePanel, false);
+          } else if (mode === 'panorama') {
+            setTrackX(clamp(currentX + velocityX * 190, minX, maxX), false);
+            updatePanUI();
+          }
+          clearTimeout(suppressTimer);
+          suppressTimer = setTimeout(() => { suppressClick = false; }, 90);
+        }
+
+        viewport.addEventListener('pointerup', onPointerEnd);
+        viewport.addEventListener('pointercancel', onPointerEnd);
+
+        viewport.addEventListener('click', (e) => {
+          if (suppressClick || e.target.closest('button, a')) return;
+          if (mode === 'three-panel') {
+            const card = e.target.closest('.welcome-split-card, .welcome-bg-panel');
+            if (card) {
+              const cardIdx = Number(card.dataset.panelIdx);
+              if (Number.isFinite(cardIdx) && cardIdx !== activePanel) {
+                goToPanel(cardIdx, false);
+                return;
+              }
+            }
+          }
+          openCurrentLightbox(viewport);
+        });
+
+        viewport.addEventListener('keydown', (e) => {
+          if (e.target !== viewport) return;
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            openCurrentLightbox(viewport);
+          }
+        });
+
+        welcomePanApi = {
+          recalc: () => recalcLayout(true),
+          step: stepPan,
+          canPan: () => isPanEnabled
+        };
+      }
+
+      // =========================================================================
+      // KHÓA MỘT CHIỀU WELCOME + HIỆU ỨNG NETFLIX (KHÔNG TIẾNG, KHÔNG CHỮ)
+      // =========================================================================
+      function dismissWelcomeHard() {
+        isWelcomeLocked = false;
+        isWelcomeDismissed = true;
+        container.classList.remove('is-welcome-locked');
+        if (introEl) introEl.classList.add('is-welcome-dismissed');
         container.scrollTop = 0;
-        return;
       }
-      scheduleScrollFx();
-    }, { passive: true });
-    container.addEventListener('wheel', (e) => {
-      if (isWelcomeLocked) {
-        if (!e.ctrlKey && e.cancelable) e.preventDefault();
-        return;
-      }
-      cancelGlide(false);
-    }, { passive: false });
-    container.addEventListener('touchmove', (e) => {
-      if (isWelcomeLocked && e.cancelable) e.preventDefault();
-    }, { passive: false });
-    container.addEventListener('mousedown', (e) => {
-      if (isWelcomeLocked && e.button === 1) e.preventDefault();
-    });
-    container.addEventListener('touchstart', () => {
-      if (!isWelcomeLocked) cancelGlide(false);
-    }, { passive: true });
 
-    let resizeRaf = null;
-    window.addEventListener('resize', () => {
-      syncViewportBlocker();
-      if (resizeRaf) cancelAnimationFrame(resizeRaf);
-      resizeRaf = requestAnimationFrame(() => {
-        if (isWelcomeLocked) container.scrollTop = 0;
-        if (isWelcomeDismissed && currentScreenIdx === 0 && screens.length > 1) {
-          currentScreenIdx = 1;
+      function relockWelcome() {
+        cancelGlide(true);
+        isJumping = false;
+        jumpTargetEl = null;
+        stopNetflixIntro();
+        isWelcomeDismissed = false;
+        isWelcomeLocked = welcomeCfg.lockWelcomeScroll !== false;
+        if (introEl) introEl.classList.remove('is-welcome-dismissed');
+        container.classList.toggle('is-welcome-locked', isWelcomeLocked);
+        container.scrollTop = 0;
+        currentScreenIdx = 0;
+        updateTimelineUI(null, false);
+        resetFinaleSequence();
+
+        screens.forEach((s) => {
+          if (s === introEl) {
+            ratios.set(s, 1);
+            s.classList.add('is-active');
+          } else {
+            ratios.set(s, 0);
+            s.classList.remove('is-active', 'is-synced-enter');
+          }
+        });
+        morphGroups.forEach((g) => applyMorphProgress(g, 0));
+        syncMorphGroupStates();
+
+        if (window.JourneyBGM) window.JourneyBGM.pauseAllNodeMedia();
+        requestAnimationFrame(() => {
+          if (welcomePanApi) welcomePanApi.recalc();
+          runScrollFx();
+        });
+      }
+
+      function stopNetflixIntro() {
+        netflixTimers.forEach((id) => clearTimeout(id));
+        netflixTimers = [];
+        netflixRafIds.forEach((id) => cancelAnimationFrame(id));
+        netflixRafIds = [];
+        isNetflixIntroPlaying = false;
+        container.classList.remove('is-intro-transitioning');
+        document.querySelectorAll('.is-netflix-reveal').forEach((el) => {
+          el.classList.remove('is-netflix-reveal');
+        });
+        if (netflixOverlay) {
+          netflixOverlay.classList.remove('is-running', 'is-zooming', 'is-spotlight', 'is-parting', 'is-slash', 'is-fading-out');
+          netflixOverlay.querySelectorAll('.netflix-welcome-fade').forEach((n) => n.remove());
         }
-        if (welcomePanApi) welcomePanApi.recalc();
-        measureNodeCenters();
-        runScrollFx();
-        const active = screens[currentScreenIdx];
-        if (active && active.dataset.screenType === 'milestone') {
-          updateTrackFillPosition(Number(active.dataset.stageIdx));
+        if (netflixStage) {
+          netflixStage.querySelectorAll('.netflix-clone-pane').forEach((n) => n.remove());
         }
-      });
-    });
-
-    window.addEventListener('orientationchange', () => {
-      setTimeout(syncViewportBlocker, 80);
-    });
-
-    window.addEventListener('load', () => {
-      syncViewportBlocker();
-      if (isWelcomeLocked) container.scrollTop = 0;
-      if (welcomePanApi) welcomePanApi.recalc();
-      measureNodeCenters();
-      runScrollFx();
-    });
-
-    window.addEventListener('keydown', (e) => {
-      if (isScreenBlocked) return;
-
-      if (isNetflixIntroPlaying) {
-        if (e.key === 'Escape' && activeNetflixCleanup) activeNetflixCleanup();
-        return;
+        if (netflixBeams) netflixBeams.innerHTML = '';
       }
 
-      if (e.key === 'Escape' && finaleSection && finaleSection.classList.contains('is-active') && !lightboxModal.classList.contains('is-open')) {
-        if (finaleState === 'intro' || finaleState === 'credits') {
-          e.preventDefault();
-          advanceFinalePhase();
+      function playNetflixIntro(targetScreenEl) {
+        if (!targetScreenEl) return;
+        if (!netflixOverlay || !netflixStage || welcomeCfg.enableNetflixIntro === false || prefersReducedMotion()) {
+          dismissWelcomeHard();
+          activateScreen(targetScreenEl);
+          runScrollFx();
           return;
         }
+
+        stopNetflixIntro();
+        isNetflixIntroPlaying = true;
+
+        // Đồng bộ màu khe hở & góc đường cắt chéo theo cấu hình thực tế
+        if (welcomeCfg.splitGapColor) {
+          netflixOverlay.style.setProperty('--welcome-gutter', String(welcomeCfg.splitGapColor));
+        }
+        const firstStage = milestones[0] || {};
+        const isDiagTarget =
+          targetScreenEl.classList.contains('screen-diagonal-split') ||
+          targetScreenEl.classList.contains('diag-morph-anchor');
+        const slashTop = Number.isFinite(Number(firstStage.diagTopX)) ? clamp(Number(firstStage.diagTopX), 0, 100) : 58;
+        const slashBot = Number.isFinite(Number(firstStage.diagBotX)) ? clamp(Number(firstStage.diagBotX), 0, 100) : 44;
+        netflixOverlay.style.setProperty('--nfx-slash-top', `${slashTop}%`);
+        netflixOverlay.style.setProperty('--nfx-slash-bot', `${slashBot}%`);
+
+        const vw = window.innerWidth || 1280;
+        const vh = window.innerHeight || 720;
+        const stripEl = document.querySelector('#welcomeBgTrack .welcome-split-strip');
+        const stripRect = stripEl ? stripEl.getBoundingClientRect() : null;
+        const sourcePanes = Array.from(document.querySelectorAll('#welcomeBgTrack .welcome-split-pane, #welcomeBgTrack .welcome-split-card, #welcomeBgTrack .welcome-bg-panel'));
+        const clones = [];
+
+        if (sourcePanes.length > 0) {
+          const radius = stripEl ? Number(stripEl.dataset.radius) || 18 : 18;
+          netflixOverlay.style.setProperty('--nfx-radius', `${radius}px`);
+
+          // Dựng bản sao đúng tọa độ từng mảnh hiện tại (tính cả tọa độ nghỉ để vuốt thẳng chuẩn kể cả khi bấm sớm)
+          sourcePanes.forEach((srcPane, idx) => {
+            const rect = srcPane.getBoundingClientRect();
+            if (rect.width < 2 || rect.height < 2) return;
+            const img = srcPane.querySelector('img');
+            if (!img) return;
+            const imgRect = img.getBoundingClientRect();
+            const offX = Number(srcPane.dataset.offX) || 0;
+            const offY = Number(srcPane.dataset.offY) || 0;
+
+            const restLeft = stripRect && srcPane.style.left ? stripRect.left + parseFloat(srcPane.style.left) : rect.left - offX;
+            const restTop = stripRect && srcPane.style.top ? stripRect.top + parseFloat(srcPane.style.top) : rect.top - offY;
+            const alignDx = restLeft - rect.left;
+            const alignDy = restTop - rect.top;
+
+            const clone = document.createElement('div');
+            clone.className = 'netflix-clone-pane';
+            clone.style.left = `${rect.left.toFixed(1)}px`;
+            clone.style.top = `${rect.top.toFixed(1)}px`;
+            clone.style.width = `${rect.width.toFixed(1)}px`;
+            clone.style.height = `${rect.height.toFixed(1)}px`;
+            clone.style.zIndex = '2';
+
+            const cImg = document.createElement('img');
+            cImg.src = img.currentSrc || img.src;
+            cImg.alt = '';
+            cImg.style.left = `${(imgRect.left - rect.left).toFixed(1)}px`;
+            cImg.style.top = `${(imgRect.top - rect.top).toFixed(1)}px`;
+            cImg.style.width = `${imgRect.width.toFixed(1)}px`;
+            cImg.style.height = `${imgRect.height.toFixed(1)}px`;
+
+            clone.appendChild(cImg);
+            netflixStage.appendChild(clone);
+            clones.push({
+              el: clone,
+              idx,
+              restLeft,
+              restRight: restLeft + rect.width,
+              width: rect.width,
+              alignDx,
+              alignDy
+            });
+          });
+
+          // Dựng tia sáng dọc ngay đúng giữa các khe hở sau khi 5 mảnh thẳng hàng
+          if (netflixBeams && clones.length > 1) {
+            const beamsHtml = [];
+            for (let i = 0; i < clones.length - 1; i++) {
+              const gapLeft = clones[i].restRight;
+              const gapRight = clones[i + 1].restLeft;
+              const gapW = Math.max(4, gapRight - gapLeft);
+              beamsHtml.push(`<div class="netflix-beam" style="left:${gapLeft.toFixed(1)}px;width:${gapW.toFixed(1)}px;"></div>`);
+            }
+            netflixBeams.innerHTML = beamsHtml.join('');
+          }
+        }
+
+        // Nhân bản tạm scrim & chữ Welcome để tan ra mượt mà thay vì biến mất đột ngột
+        const origScrim = introEl ? introEl.querySelector('.welcome-scrim') : null;
+        const origContent = introEl ? introEl.querySelector('.welcome-content') : null;
+        if (origScrim || origContent) {
+          const fadeWrap = document.createElement('div');
+          fadeWrap.className = 'netflix-welcome-fade';
+          fadeWrap.setAttribute('aria-hidden', 'true');
+          if (origScrim) {
+            const scrimClone = origScrim.cloneNode(true);
+            scrimClone.removeAttribute('id');
+            scrimClone.style.zIndex = '1';
+            fadeWrap.appendChild(scrimClone);
+          }
+          if (origContent) {
+            const contentClone = origContent.cloneNode(true);
+            contentClone.removeAttribute('id');
+            contentClone.querySelectorAll('[id]').forEach((node) => node.removeAttribute('id'));
+            fadeWrap.appendChild(contentClone);
+          }
+          netflixOverlay.appendChild(fadeWrap);
+        }
+
+        // Phủ ngay overlay ở opacity: 1 rồi mới ẩn Welcome & chuẩn bị Chặng 01 (không bị chớp nền / giật scrollbar)
+        netflixOverlay.classList.add('is-running');
+        void netflixOverlay.offsetWidth;
+
+        container.classList.add('is-intro-transitioning');
+        dismissWelcomeHard();
+
+        // Xóa is-active trên cả anchor đích và anh em trong nhóm morph nếu có
+        const morphGroupId = targetScreenEl.dataset.morphGroup;
+        if (morphGroupId !== undefined) {
+          document.querySelectorAll(`.diag-morph-anchor[data-morph-group="${morphGroupId}"]`).forEach((a) => {
+            a.classList.remove('is-active');
+          });
+        }
+        targetScreenEl.classList.remove('is-active');
+        targetScreenEl.classList.add('is-synced-enter');
+        if (isDiagTarget) targetScreenEl.classList.add('is-netflix-reveal');
+        syncMorphGroupStates();
+        container.classList.add('is-gliding');
+        container.scrollTop = 0;
+        runScrollFx();
+
+        // Nhịp 1 (double rAF): đảm bảo trình duyệt vẽ frame đầu khớp Welcome rồi mới vuốt thẳng & zoom nhẹ
+        const raf1 = requestAnimationFrame(() => {
+          const raf2 = requestAnimationFrame(() => {
+            if (!isNetflixIntroPlaying) return;
+            clones.forEach((c) => {
+              c.el.style.transform = `translate3d(${c.alignDx.toFixed(1)}px, ${c.alignDy.toFixed(1)}px, 0)`;
+            });
+            netflixOverlay.classList.add('is-zooming');
+          });
+          netflixRafIds.push(raf2);
+        });
+        netflixRafIds.push(raf1);
+
+        // Nhịp 2: Làm tối nhẹ nền, quét ánh sáng sheen + thắp sáng các tia khe dọc
+        netflixTimers.push(setTimeout(() => {
+          netflixOverlay.classList.add('is-spotlight');
+        }, 320));
+
+        // Nhịp 3: Tách so le 5 mảnh bay thẳng ra khỏi đường hàng ngang + lộ sẵn mảng chéo Chặng 01
+        netflixTimers.push(setTimeout(() => {
+          netflixOverlay.classList.add('is-parting');
+          const mid = (clones.length - 1) / 2;
+          clones.forEach((c) => {
+            const rel = c.idx - mid;
+            const spreadX = rel === 0 ? 0 : Math.sign(rel) * (vw * 0.16 + Math.abs(rel) * vw * 0.11);
+            const spreadY = (c.idx % 2 === 0 ? -1 : 1) * (vh * 0.92);
+            const delayMs = Math.abs(rel) * 45;
+            c.el.style.transitionDelay = `${delayMs}ms, ${delayMs + 120}ms, ${delayMs}ms`;
+            c.el.style.transform = `translate3d(${(c.alignDx + spreadX).toFixed(1)}px, ${(c.alignDy + spreadY).toFixed(1)}px, 0) scale(1.04)`;
+          });
+        }, 760));
+
+        // Nhịp 3B: Phóng tia sáng chéo khớp cạnh Chặng 01 và cho nhân vật + chữ trượt vào
+        netflixTimers.push(setTimeout(() => {
+          if (isDiagTarget) netflixOverlay.classList.add('is-slash');
+          targetScreenEl.classList.add('is-active');
+          syncMorphGroupStates();
+        }, 800));
+
+        // Nhịp 4: Mờ dần overlay mượt (đã sửa lỗi CSS override!) & trả điều khiển cho Chặng 01
+        netflixTimers.push(setTimeout(() => {
+          netflixOverlay.classList.add('is-fading-out');
+        }, 1280));
+
+        netflixTimers.push(setTimeout(() => {
+          stopNetflixIntro();
+          container.classList.remove('is-gliding');
+          targetScreenEl.classList.remove('is-synced-enter');
+          activateScreen(targetScreenEl);
+          syncMorphGroupStates();
+          if (isWelcomeDismissed) container.scrollTop = 0;
+          runScrollFx();
+        }, 1720));
       }
 
-      if (lightboxModal.classList.contains('is-open')) {
-        if (e.key === 'Escape') closeLightbox();
-        else if (e.key === 'ArrowLeft') stepLightbox(-1);
-        else if (e.key === 'ArrowRight') stepLightbox(1);
-        else if (e.key === 'Tab') {
-          const focusables = [lightboxClose, lightboxPrev, lightboxNext].filter(
-            (el) => el && !el.classList.contains('is-hidden')
-          );
-          if (!focusables.length) return;
-          const first = focusables[0];
-          const last = focusables[focusables.length - 1];
-          if (!focusables.includes(document.activeElement)) { e.preventDefault(); first.focus(); }
-          else if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
-          else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
-        }
-        return;
+      // =========================================================================
+      // SÂN KHẤU MORPH LIÊN TỤC CHẶNG 01 → CHẶNG 02
+      // =========================================================================
+      function syncMorphGroupStates() {
+        morphGroups.forEach((g) => {
+          if (!g.stageEl) return;
+          const hasActive = g.anchors.some((a) => a.classList.contains('is-active'));
+          const hasSyncedEnter = !hasActive && g.anchors.some((a) => a.classList.contains('is-synced-enter'));
+          const hasNetflixReveal = g.anchors.some((a) => a.classList.contains('is-netflix-reveal'));
+          g.stageEl.classList.toggle('is-active', hasActive);
+          g.stageEl.classList.toggle('is-synced-enter', hasSyncedEnter);
+          g.stageEl.classList.toggle('is-netflix-reveal', hasNetflixReveal);
+        });
       }
 
-      const tag = e.target && e.target.tagName ? e.target.tagName : '';
-      if (['INPUT', 'TEXTAREA', 'SELECT', 'AUDIO', 'VIDEO'].includes(tag) || (e.target && e.target.isContentEditable)) {
-        return;
+      function applyMorphProgress(g, rawT) {
+        if (!g || !g.stageEl || !g.m0 || !g.m1) return;
+        const clamped = clamp(rawT, 0, 1);
+        const rounded = Math.round(clamped * 1000) / 1000;
+        if (g.lastT === rounded) return;
+        g.lastT = rounded;
+
+        // Smoothstep để gia tốc mềm mượt hai đầu
+        const eased = clamped * clamped * (3 - 2 * clamped);
+        const inv = 1 - eased;
+        const m0 = g.m0;
+        const m1 = g.m1;
+        const el = g.stageEl;
+
+        const w0Top = Number.isFinite(Number(m0.diagTopX)) ? clamp(Number(m0.diagTopX), 0, 100) : 58;
+        const w0Bot = Number.isFinite(Number(m0.diagBotX)) ? clamp(Number(m0.diagBotX), 0, 100) : 44;
+        const w1Top = Number.isFinite(Number(m1.diagTopX)) ? clamp(Number(m1.diagTopX), 0, 100) : 48;
+        const w1Bot = Number.isFinite(Number(m1.diagBotX)) ? clamp(Number(m1.diagBotX), 0, 100) : 60;
+
+        const sxTop = w0Top + (w1Top - w0Top) * eased;
+        const sxBot = w0Bot + (w1Bot - w0Bot) * eased;
+
+        // Bản mobile (<= 860px): đảo độ dốc đường cắt ngang
+        const syLeft = 64 - eased * 12;
+        const syRight = 56 + eased * 12;
+
+        const c0s = Number(m0.characterScale) > 0 ? Number(m0.characterScale) : 1;
+        const c1s = Number(m1.characterScale) > 0 ? Number(m1.characterScale) : 1.28;
+        const cScale = c0s + (c1s - c0s) * eased;
+        const cX = lerpCssUnit(m0.characterOffsetX, m1.characterOffsetX, eased, 'px');
+        const cY = lerpCssUnit(m0.characterOffsetY, m1.characterOffsetY, eased, '%');
+
+        const c1xObj = parseCssValue(m1.characterOffsetX, 0, 'px');
+        const cMobX = `calc(50% + ${(c1xObj.num * 0.45 * eased).toFixed(1)}${c1xObj.unit})`;
+        const cMobY = lerpCssUnit('0px', m1.characterOffsetY, eased * 0.5, '%');
+        const cMobS = 1 + (Math.min(c1s, 1.16) - 1) * eased;
+
+        const b0s = Number(m0.diagBackScale) > 0 ? Number(m0.diagBackScale) : 1.06;
+        const b1s = Number(m1.diagBackScale) > 0 ? Number(m1.diagBackScale) : 1.22;
+        const b0op = Number.isFinite(Number(m0.diagBackOpacity)) ? clamp(Number(m0.diagBackOpacity), 0, 1) : 0.2;
+        const b1op = Number.isFinite(Number(m1.diagBackOpacity)) ? clamp(Number(m1.diagBackOpacity), 0, 1) : 0.26;
+        const b0hue = Number.isFinite(Number(m0.diagBackHue)) ? Number(m0.diagBackHue) : 0;
+        const b1hue = Number.isFinite(Number(m1.diagBackHue)) ? Number(m1.diagBackHue) : -26;
+
+        setCssVarIfChanged(el, '--t', eased.toFixed(3));
+        setCssVarIfChanged(el, '--t-inv', inv.toFixed(3));
+        setCssVarIfChanged(el, '--sx-top', `${sxTop.toFixed(2)}%`);
+        setCssVarIfChanged(el, '--sx-bot', `${sxBot.toFixed(2)}%`);
+        setCssVarIfChanged(el, '--sy-left', `${syLeft.toFixed(2)}%`);
+        setCssVarIfChanged(el, '--sy-right', `${syRight.toFixed(2)}%`);
+
+        setCssVarIfChanged(el, '--c-x', cX);
+        setCssVarIfChanged(el, '--c-y', cY);
+        setCssVarIfChanged(el, '--c-s', cScale.toFixed(3));
+        setCssVarIfChanged(el, '--c-mob-x', cMobX);
+        setCssVarIfChanged(el, '--c-mob-y', cMobY);
+        setCssVarIfChanged(el, '--c-mob-s', cMobS.toFixed(3));
+
+        setCssVarIfChanged(el, '--b-x', lerpCssUnit(m0.diagBackOffsetX, m1.diagBackOffsetX, eased, '%'));
+        setCssVarIfChanged(el, '--b-y', lerpCssUnit(m0.diagBackOffsetY, m1.diagBackOffsetY, eased, '%'));
+        setCssVarIfChanged(el, '--b-s', (b0s + (b1s - b0s) * eased).toFixed(3));
+        setCssVarIfChanged(el, '--b-op', (b0op + (b1op - b0op) * eased).toFixed(3));
+        setCssVarIfChanged(el, '--b0-fade', (b0op * inv).toFixed(3));
+        setCssVarIfChanged(el, '--b1-fade', (b1op * eased).toFixed(3));
+        setCssVarIfChanged(el, '--b-hue', `${(b0hue + (b1hue - b0hue) * eased).toFixed(1)}deg`);
+        setCssVarIfChanged(el, '--b-blur', `${(1.5 + eased * 1.1).toFixed(2)}px`);
+        setCssVarIfChanged(el, '--b-sat', (1.15 + eased * 0.22).toFixed(2));
+
+        setCssVarIfChanged(el, '--s-x', lerpCssUnit(m0.diagStoryOffsetX, m1.diagStoryOffsetX, eased, 'px'));
+        setCssVarIfChanged(el, '--s-y', lerpCssUnit(m0.diagStoryOffsetY, m1.diagStoryOffsetY, eased, 'px'));
+
+        setCssVarIfChanged(el, '--aura-x', `${(-8 * eased).toFixed(2)}%`);
+        setCssVarIfChanged(el, '--aura-y', `${(14 * eased).toFixed(2)}%`);
+        setCssVarIfChanged(el, '--aura-s', (0.92 + 0.22 * eased).toFixed(3));
+
+        // Tách nhịp ẩn/hiện 2 đoạn chữ để không bao giờ chồng đè lên nhau
+        const p0Op = clamp(1 - clamped / 0.42, 0, 1);
+        const p0Y = -(1 - p0Op) * 26;
+        const p1Op = clamp((clamped - 0.56) / 0.42, 0, 1);
+        const p1Y = (1 - p1Op) * 26;
+        setCssVarIfChanged(el, '--p0-op', p0Op.toFixed(3));
+        setCssVarIfChanged(el, '--p0-y', `${p0Y.toFixed(1)}px`);
+        setCssVarIfChanged(el, '--p1-op', p1Op.toFixed(3));
+        setCssVarIfChanged(el, '--p1-y', `${p1Y.toFixed(1)}px`);
+
+        const showSecond = clamped >= 0.5;
+        if (g.panel0) {
+          g.panel0.style.pointerEvents = showSecond ? 'none' : 'auto';
+          g.panel0.setAttribute('aria-hidden', String(showSecond));
+          if (showSecond) g.panel0.setAttribute('inert', '');
+          else g.panel0.removeAttribute('inert');
+        }
+        if (g.panel1) {
+          g.panel1.style.pointerEvents = showSecond ? 'auto' : 'none';
+          g.panel1.setAttribute('aria-hidden', String(!showSecond));
+          if (showSecond) g.panel1.removeAttribute('inert');
+          else g.panel1.setAttribute('inert', '');
+        }
       }
 
-      if (isWelcomeLocked) {
-        if (e.key === 'ArrowLeft' && welcomePanApi && welcomePanApi.canPan()) {
-          e.preventDefault();
-          welcomePanApi.step(-1);
-        } else if (e.key === 'ArrowRight' && welcomePanApi && welcomePanApi.canPan()) {
-          e.preventDefault();
-          welcomePanApi.step(1);
-        } else if (
-          ['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', 'Home', 'End'].includes(e.key) ||
-          (e.key === ' ' && tag !== 'BUTTON' && tag !== 'A' && !(e.target && e.target.id === 'welcomeBgViewport'))
-        ) {
-          e.preventDefault();
-        }
-        return;
+      function renderDiagonalMorphGroup(m0, idx0, m1, idx1, groupIdx) {
+        const bgVars = [];
+        if (m0.diagBg) bgVars.push(`--diag-bg-0:${String(m0.diagBg)}`);
+        if (m1.diagBg) bgVars.push(`--diag-bg-1:${String(m1.diagBg)}`);
+        if (m0.diagWedgeBg) bgVars.push(`--diag-wedge-0:${String(m0.diagWedgeBg)}`);
+        if (m1.diagWedgeBg) bgVars.push(`--diag-wedge-1:${String(m1.diagWedgeBg)}`);
+        const styleAttr = bgVars.length ? ` style="${escapeHtml(bgVars.join(';'))}"` : '';
+
+        const sameChar = String(m0.characterImage || '') === String(m1.characterImage || '');
+        const backImgsHtml = sameChar
+          ? `<img class="diag-morph-back" src="${escapeHtml(m0.characterImage)}" alt="" aria-hidden="true" loading="eager" decoding="async" />`
+          : `<img class="diag-morph-back is-pair-0" src="${escapeHtml(m0.characterImage)}" alt="" aria-hidden="true" loading="eager" decoding="async" />
+             <img class="diag-morph-back is-pair-1" src="${escapeHtml(m1.characterImage)}" alt="" aria-hidden="true" loading="eager" decoding="async" />`;
+        const frontImgsHtml = sameChar
+          ? `<img class="diag-morph-front" src="${escapeHtml(m0.characterImage)}" alt="${escapeHtml(m0.title)}" loading="eager" decoding="async" />`
+          : `<img class="diag-morph-front is-pair-0" src="${escapeHtml(m0.characterImage)}" alt="${escapeHtml(m0.title)}" loading="eager" decoding="async" />
+             <img class="diag-morph-front is-pair-1" src="${escapeHtml(m1.characterImage)}" alt="${escapeHtml(m1.title)}" loading="eager" decoding="async" />`;
+
+        return `
+          <div class="diag-morph-group" data-morph-group="${groupIdx}" data-stage-a="${idx0}" data-stage-b="${idx1}">
+            <section id="node-${escapeHtml(m0.id)}" class="journey-screen diag-morph-anchor" data-screen-type="milestone" data-stage-idx="${idx0}" data-hero-mode="true" data-morph-group="${groupIdx}"></section>
+            <section id="node-${escapeHtml(m1.id)}" class="journey-screen diag-morph-anchor" data-screen-type="milestone" data-stage-idx="${idx1}" data-hero-mode="true" data-morph-group="${groupIdx}"></section>
+            <div class="diag-morph-sticky-layer">
+              <div class="diag-morph-stage" data-morph-stage="${groupIdx}"${styleAttr}>
+                <div class="diag-morph-bg diag-morph-bg-0" aria-hidden="true"></div>
+                <div class="diag-morph-bg diag-morph-bg-1" aria-hidden="true"></div>
+                <div class="diag-morph-aura" aria-hidden="true">
+                  <div class="diag-morph-aura-0"></div>
+                  <div class="diag-morph-aura-1"></div>
+                </div>
+                <div class="diag-morph-back-wrap" aria-hidden="true">
+                  ${backImgsHtml}
+                </div>
+                <div class="diag-morph-wedge" aria-hidden="true">
+                  <div class="diag-wedge-fill-0"></div>
+                  <div class="diag-wedge-fill-1"></div>
+                </div>
+                <div class="diag-morph-slash-glow" aria-hidden="true">
+                  <div class="diag-slash-glow-0"></div>
+                  <div class="diag-slash-glow-1"></div>
+                </div>
+                <div class="diag-morph-slash" aria-hidden="true"></div>
+                <div class="diag-morph-front-wrap">
+                  ${frontImgsHtml}
+                </div>
+                <div class="diag-story-box diag-morph-story-box">
+                  <div class="diag-morph-story-entry">
+                    <div class="diag-morph-story-pos">
+                      <div class="diag-story-panel diag-story-panel-0" aria-hidden="false">
+                        <span class="diag-stage-label">${escapeHtml(m0.label)}</span>
+                        <h2 class="diag-title">${escapeHtml(m0.title)}</h2>
+                        <p class="diag-desc">${escapeHtml(m0.description)}</p>
+                        ${m0.quote ? `<p class="diag-quote">${escapeHtml(m0.quote)}</p>` : ''}
+                        ${renderOptionalAudio(m0, true)}
+                      </div>
+                      <div class="diag-story-panel diag-story-panel-1" aria-hidden="true" inert>
+                        <span class="diag-stage-label">${escapeHtml(m1.label)}</span>
+                        <h2 class="diag-title">${escapeHtml(m1.title)}</h2>
+                        <p class="diag-desc">${escapeHtml(m1.description)}</p>
+                        ${m1.quote ? `<p class="diag-quote">${escapeHtml(m1.quote)}</p>` : ''}
+                        ${renderOptionalAudio(m1, true)}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        `;
       }
 
-      const minNavIdx = isWelcomeDismissed ? 1 : 0;
-      if (e.key === 'ArrowDown' || e.key === 'PageDown') {
-        if (currentScreenIdx < screens.length - 1) {
-          e.preventDefault();
-          scrollToScreen(screens[currentScreenIdx + 1]);
+      // =========================================================================
+      // FINALE 3 GIAI ĐOẠN (CẢM ƠN → CREDIT TXT → 2 NÚT + ẢNH NỀN)
+      // =========================================================================
+      function setupFinaleBackground() {
+        if (!finaleSection) return;
+        const overlayOp = Number.isFinite(Number(finaleCfg.backgroundOverlayOpacity))
+          ? clamp(Number(finaleCfg.backgroundOverlayOpacity), 0, 0.85)
+          : 0.36;
+        if (finaleBgOverlay) finaleBgOverlay.style.setProperty('--finale-bg-overlay', String(overlayOp));
+
+        const rawBg = String(finaleCfg.backgroundImage || '').trim();
+        if (!rawBg || !finaleBgImg) {
+          finaleSection.classList.remove('has-end-bg');
+          return;
         }
-      } else if (e.key === 'ArrowUp' || e.key === 'PageUp') {
-        if (currentScreenIdx > minNavIdx) {
-          e.preventDefault();
-          scrollToScreen(screens[currentScreenIdx - 1]);
+        finaleBgImg.onload = () => finaleSection.classList.add('has-end-bg');
+        finaleBgImg.onerror = () => finaleSection.classList.remove('has-end-bg');
+        setSafeUrl(finaleBgImg, rawBg);
+      }
+
+      function renderFinaleButtons() {
+        if (!finaleButtonsGroup) return;
+        const fin = content.finale || {};
+        const btns = Array.isArray(fin.buttons) ? fin.buttons.slice(0, 2) : [];
+        const fallbackBtns = [
+          { label: 'Quay lại từ đầu ↑', style: 'primary', action: 'replay' },
+          { label: 'Xem lại credit ♪', style: 'secondary', action: 'replayCredits' }
+        ];
+        const list = btns.length ? btns : fallbackBtns;
+
+        finaleButtonsGroup.innerHTML = list
+          .map((b, i) => {
+            const cls = b.style === 'secondary' ? 'btn-secondary-pill' : 'btn-primary-pill';
+            const label = escapeHtml(b.label || `Nút ${i + 1}`);
+            if (b.href && !/^javascript:/i.test(String(b.href).trim())) {
+              return `<a class="${cls}" href="${escapeHtml(b.href)}" target="_blank" rel="noopener noreferrer">${label}</a>`;
+            }
+            return `<button type="button" class="${cls}" data-finale-action="${escapeHtml(b.action || 'replay')}">${label}</button>`;
+          })
+          .join('');
+      }
+
+      function parseCreditsText(raw) {
+        let align = ['left', 'center', 'right'].includes(finaleCfg.creditsAlign) ? finaleCfg.creditsAlign : 'center';
+        const lines = String(raw || '').replace(/\r\n/g, '\n').split('\n');
+        const html = [];
+
+        for (const rawLine of lines) {
+          const line = rawLine.trim();
+          if (!line) {
+            html.push('<div class="credit-spacer"></div>');
+            continue;
+          }
+          if (line.startsWith('#')) continue;
+
+          const alignMatch = line.match(/^\[ALIGN:\s*(left|center|right)\]$/i);
+          if (alignMatch) {
+            align = alignMatch[1].toLowerCase();
+            continue;
+          }
+          if (/^-{3,}$/.test(line)) {
+            html.push('<hr class="credit-divider" />');
+            continue;
+          }
+          const titleMatch = line.match(/^===\s*(.+?)\s*===$/);
+          if (titleMatch) {
+            html.push(`<h3 class="credit-title">${escapeHtml(titleMatch[1])}</h3>`);
+            continue;
+          }
+          const secMatch = line.match(/^\[([^\]]+)\]$/);
+          if (secMatch) {
+            html.push(`<div class="credit-section">${escapeHtml(secMatch[1])}</div>`);
+            continue;
+          }
+          if (line.startsWith('>')) {
+            html.push(`<p class="credit-quote">${escapeHtml(line.slice(1).trim())}</p>`);
+            continue;
+          }
+          if (line.includes('|')) {
+            const parts = line.split('|');
+            const role = parts.shift().trim();
+            const name = parts.join('|').trim();
+            html.push(`<div class="credit-pair"><span class="credit-role">${escapeHtml(role)}</span><span class="credit-name">${escapeHtml(name)}</span></div>`);
+            continue;
+          }
+          html.push(`<p class="credit-line">${escapeHtml(line)}</p>`);
         }
-      } else if (e.key === 'ArrowLeft' && currentScreenIdx === 0 && !isWelcomeDismissed && welcomePanApi && welcomePanApi.canPan()) {
-        e.preventDefault();
-        welcomePanApi.step(-1);
-      } else if (e.key === 'ArrowRight' && currentScreenIdx === 0 && !isWelcomeDismissed && welcomePanApi && welcomePanApi.canPan()) {
-        e.preventDefault();
-        welcomePanApi.step(1);
-      } else if (e.key === 'Home') {
-        e.preventDefault();
-        if (isWelcomeDismissed && screens[1]) {
-          scrollToScreen(screens[1], 0);
+
+        return { align, html: html.join('') };
+      }
+
+      async function loadCreditsText() {
+        if (creditsLoaded) return creditsTextCache;
+        creditsLoaded = true;
+        const filePath = String(finaleCfg.creditsFile || './credits.txt').trim();
+
+        if (filePath && window.location.protocol !== 'file:') {
+          try {
+            const res = await fetch(filePath, { cache: 'no-store' });
+            const contentType = (res.headers.get('content-type') || '').toLowerCase();
+            if (res.ok && !contentType.includes('text/html')) {
+              const fetchedText = await res.text();
+              if (!/^\s*<!doctype\s+html/i.test(fetchedText) && !/^\s*<html[\s>]/i.test(fetchedText)) {
+                creditsTextCache = fetchedText;
+                return creditsTextCache;
+              }
+            }
+          } catch (_err) {
+            // Chạy bản 1 file Preview không có credits.txt ngoài => rơi về #story-credits
+          }
+        }
+        const inlineEl = document.getElementById('story-credits');
+        creditsTextCache = inlineEl ? inlineEl.textContent || '' : '';
+        return creditsTextCache;
+      }
+
+      function stopCreditsLoop() {
+        creditsRunId++;
+        if (creditsRafId !== null) {
+          cancelAnimationFrame(creditsRafId);
+          creditsRafId = null;
+        }
+        creditsFastForward = false;
+        creditsLastTs = 0;
+      }
+
+      async function startCreditsRoll() {
+        const runId = ++creditsRunId;
+        if (!finaleCreditsTrack || !finaleCreditsViewport) {
+          showFinaleStage('end');
+          return;
+        }
+        const raw = await loadCreditsText();
+        if (finaleStage !== 'credits' || runId !== creditsRunId) return;
+        const parsed = parseCreditsText(raw);
+        finaleCreditsTrack.className = `finale-credits-track align-${parsed.align}`;
+        finaleCreditsTrack.innerHTML = parsed.html;
+
+        const vpH = finaleCreditsViewport.clientHeight || window.innerHeight || 720;
+        const trackH = finaleCreditsTrack.scrollHeight || 480;
+        creditsOffsetY = vpH * 0.92;
+        creditsMinY = -(trackH + 40);
+        const durSec = Math.max(8, Number(finaleCfg.creditsDurationSec) || 22);
+        creditsSpeedPx = (creditsOffsetY - creditsMinY) / durSec;
+        finaleCreditsTrack.style.transform = `translate3d(0, ${creditsOffsetY.toFixed(1)}px, 0)`;
+
+        stopCreditsLoop();
+        const tick = (ts) => {
+          if (finaleStage !== 'credits') return;
+          if (!creditsLastTs) creditsLastTs = ts;
+          const dt = Math.min(0.08, (ts - creditsLastTs) / 1000);
+          creditsLastTs = ts;
+          const rate = creditsFastForward ? Math.max(1.5, Number(finaleCfg.fastForwardRate) || 3) : 1;
+          creditsOffsetY -= creditsSpeedPx * rate * dt;
+          finaleCreditsTrack.style.transform = `translate3d(0, ${creditsOffsetY.toFixed(1)}px, 0)`;
+
+          if (creditsOffsetY <= creditsMinY) {
+            stopCreditsLoop();
+            showFinaleStage('end');
+            return;
+          }
+          creditsRafId = requestAnimationFrame(tick);
+        };
+        creditsRafId = requestAnimationFrame(tick);
+      }
+
+      function showFinaleStage(nextStage) {
+        if (!finaleSection) return;
+        clearTimeout(finaleIntroTimer);
+        if (finaleIntroRaf !== null) {
+          cancelAnimationFrame(finaleIntroRaf);
+          finaleIntroRaf = null;
+        }
+        stopCreditsLoop();
+
+        finaleStage = nextStage;
+        finaleSection.classList.remove('stage-intro', 'stage-credits', 'stage-end');
+        if (nextStage === 'intro') {
+          finaleSection.classList.add('stage-intro');
+          const dur = clamp(Number(finaleCfg.introDurationMs) || 3600, 1800, 7000);
+          const start = performance.now();
+          if (finaleIntroProgressFill) finaleIntroProgressFill.style.transform = 'scaleX(0)';
+          const prog = (now) => {
+            if (finaleStage !== 'intro') return;
+            const p = clamp((now - start) / dur, 0, 1);
+            if (finaleIntroProgressFill) finaleIntroProgressFill.style.transform = `scaleX(${p.toFixed(3)})`;
+            if (p < 1) finaleIntroRaf = requestAnimationFrame(prog);
+          };
+          finaleIntroRaf = requestAnimationFrame(prog);
+          finaleIntroTimer = setTimeout(() => {
+            if (finaleStage === 'intro') showFinaleStage('credits');
+          }, dur);
+        } else if (nextStage === 'credits') {
+          finaleSection.classList.add('stage-credits');
+          startCreditsRoll();
+        } else if (nextStage === 'end') {
+          finaleSection.classList.add('stage-end');
+        }
+      }
+
+      function startFinaleSequence() {
+        if (finaleStage === 'idle') showFinaleStage('intro');
+      }
+
+      function resetFinaleSequence() {
+        clearTimeout(finaleIntroTimer);
+        if (finaleIntroRaf !== null) {
+          cancelAnimationFrame(finaleIntroRaf);
+          finaleIntroRaf = null;
+        }
+        stopCreditsLoop();
+        finaleStage = 'idle';
+        if (finaleSection) finaleSection.classList.remove('stage-intro', 'stage-credits', 'stage-end');
+        if (finaleIntroProgressFill) finaleIntroProgressFill.style.transform = 'scaleX(0)';
+      }
+
+      // =========================================================================
+      // LIGHTBOX & ẢNH DỰ PHÒNG
+      // =========================================================================
+      function attachImageFallbacks() {
+        if (!window.JOURNEY_FALLBACK_IMG) return;
+        container.querySelectorAll('img').forEach((img) => {
+          if (img === finaleBgImg || img.dataset.welcomeManaged === '1' || img.dataset.fallbackBound === '1') return;
+          img.dataset.fallbackBound = '1';
+          img.addEventListener('error', () => {
+            if (img.dataset.fallbackApplied === '1') return;
+            img.dataset.fallbackApplied = '1';
+            img.src = window.JOURNEY_FALLBACK_IMG;
+          });
+        });
+      }
+
+      function getPhotosForStage(stageIdx) {
+        const m = milestones[stageIdx];
+        if (!m || !Array.isArray(m.photos)) return [];
+        return m.photos
+          .filter((item) => item && item.src && item.type !== 'video' && !/\.(mp4|webm|ogg)(\?.*)?$/i.test(String(item.src)))
+          .map((item) => ({ src: item.src, caption: item.caption || m.title || '' }));
+      }
+
+      function renderLightboxSlide() {
+        const item = activeLightboxItems[activeLightboxIdx];
+        if (!item) return;
+        const hasMany = activeLightboxItems.length > 1;
+        lightboxPrev.classList.toggle('is-hidden', !hasMany);
+        lightboxNext.classList.toggle('is-hidden', !hasMany);
+        lightboxCounter.classList.toggle('is-hidden', !hasMany);
+        if (hasMany) lightboxCounter.textContent = `${activeLightboxIdx + 1} / ${activeLightboxItems.length}`;
+        lightboxCaption.textContent = item.caption || '';
+        lightboxImg.alt = item.caption || 'Xem phóng to';
+        const targetSrc = item.src || window.JOURNEY_FALLBACK_IMG;
+        if (lightboxImg.getAttribute('src') === targetSrc && lightboxImg.complete) {
+          lightboxImg.style.opacity = '1';
+          return;
+        }
+        lightboxImg.style.opacity = '0.35';
+        lightboxImg.src = targetSrc;
+        if (lightboxImg.complete && lightboxImg.naturalWidth > 0) lightboxImg.style.opacity = '1';
+      }
+
+      function stepLightbox(delta) {
+        if (activeLightboxItems.length <= 1) return;
+        activeLightboxIdx = (activeLightboxIdx + delta + activeLightboxItems.length) % activeLightboxItems.length;
+        renderLightboxSlide();
+      }
+
+      function closeLightbox() {
+        if (!lightboxModal.classList.contains('is-open')) return;
+        lightboxModal.classList.remove('is-open');
+        lightboxModal.setAttribute('aria-hidden', 'true');
+        const token = ++lightboxClearToken;
+        setTimeout(() => {
+          if (token === lightboxClearToken && !lightboxModal.classList.contains('is-open')) {
+            lightboxImg.removeAttribute('src');
+            lightboxImg.style.opacity = '1';
+          }
+        }, 300);
+        if (lightboxTriggerEl && typeof lightboxTriggerEl.focus === 'function') {
+          lightboxTriggerEl.focus({ preventScroll: true });
+        }
+        lightboxTriggerEl = null;
+      }
+
+      function openLightboxWithItems(items, startIdx, triggerEl) {
+        if (!Array.isArray(items) || !items.length) return;
+        lightboxClearToken++;
+        activeLightboxItems = items;
+        activeLightboxIdx = clamp(startIdx, 0, items.length - 1);
+        lightboxTriggerEl = triggerEl || null;
+        renderLightboxSlide();
+        lightboxModal.classList.add('is-open');
+        lightboxModal.setAttribute('aria-hidden', 'false');
+        lightboxClose.focus({ preventScroll: true });
+      }
+
+      // =========================================================================
+      // RENDER TIMELINE & 9 CHẶNG
+      // =========================================================================
+      function renderOptionalAudio(m, isHero) {
+        if (!m.audio) return '';
+        if (isHero) {
+          return `<div class="hero-audio-wrap"><audio class="hero-media-audio" controls preload="metadata" src="${escapeHtml(m.audio)}"></audio></div>`;
+        }
+        const label = m.audioLabel ? `<span class="collage-audio-label">🎧 ${escapeHtml(m.audioLabel)}</span>` : '';
+        return `<div class="collage-audio-card">${label}<audio class="collage-audio" controls preload="metadata" src="${escapeHtml(m.audio)}"></audio></div>`;
+      }
+
+      function renderOptionalVideoEmbed(m) {
+        if (!m.video) return '';
+        const posterAttr = m.videoPoster ? ` poster="${escapeHtml(m.videoPoster)}"` : '';
+        return `<div class="collage-video-embed"><video controls playsinline preload="metadata"${posterAttr} src="${escapeHtml(m.video)}"></video></div>`;
+      }
+
+      function renderTopTimeline() {
+        horizontalNodesEl.innerHTML = milestones
+          .map((m, idx) => `
+            <button type="button" class="h-node-btn" data-target-id="node-${escapeHtml(m.id)}" data-stage-idx="${idx}" aria-label="${escapeHtml(m.label)}: ${escapeHtml(m.title)}" title="${escapeHtml(m.label)}: ${escapeHtml(m.title)}">
+              ${escapeHtml(m.stageNumber)}
+            </button>
+          `)
+          .join('');
+      }
+
+      function renderMilestoneSection(m, idx) {
+        const layout = m.layout || 'collage';
+        const charStyle = buildCharStyleVars(m);
+        const lbPrefix = (content.lightbox && content.lightbox.zoomAriaPrefix) || 'Phóng to ảnh: ';
+
+        if (layout === 'diagonal-split') {
+          const dVars = [];
+          if (m.diagBg) dVars.push(`--diag-bg:${String(m.diagBg)}`);
+          if (m.diagWedgeBg) dVars.push(`--diag-wedge-bg:${String(m.diagWedgeBg)}`);
+          const sStyle = dVars.length ? ` style="${escapeHtml(dVars.join(';'))}"` : '';
+          return `
+            <section id="node-${escapeHtml(m.id)}" class="journey-screen screen-diagonal-split" data-screen-type="milestone" data-stage-idx="${idx}" data-hero-mode="true"${sStyle}>
+              <img class="diag-char-back" src="${escapeHtml(m.characterImage)}" alt="" aria-hidden="true" loading="eager" decoding="async" />
+              <div class="diag-pink-wedge" aria-hidden="true"></div>
+              <div class="diag-slash-line" aria-hidden="true"></div>
+              <img class="diag-char-front" src="${escapeHtml(m.characterImage)}" alt="${escapeHtml(m.title)}" loading="eager" decoding="async"${charStyle} />
+              <div class="diag-story-box">
+                <div class="diag-story-inner">
+                  <span class="diag-stage-label">${escapeHtml(m.label)}</span>
+                  <h2 class="diag-title">${escapeHtml(m.title)}</h2>
+                  <p class="diag-desc">${escapeHtml(m.description)}</p>
+                  ${m.quote ? `<p class="diag-quote">${escapeHtml(m.quote)}</p>` : ''}
+                  ${renderOptionalAudio(m, true)}
+                </div>
+              </div>
+            </section>
+          `;
+        }
+
+        if (layout === 'hero-magazine') {
+          return `
+            <section id="node-${escapeHtml(m.id)}" class="journey-screen screen-hero-magazine" data-screen-type="milestone" data-stage-idx="${idx}" data-hero-mode="true">
+              <img class="mag-bg-img" src="${escapeHtml(m.backgroundImage)}" alt="" aria-hidden="true" loading="lazy" decoding="async" />
+              <div class="mag-giant-word" aria-hidden="true">${escapeHtml(m.giantWord || m.stageNumber)}</div>
+              <img class="mag-subject-img" src="${escapeHtml(m.characterImage)}" alt="${escapeHtml(m.title)}" loading="lazy" decoding="async"${charStyle} />
+              <div class="mag-bottom-caption">
+                <h2>${escapeHtml(m.label)} — ${escapeHtml(m.title)}</h2>
+                <p>${escapeHtml(m.description)}</p>
+                ${m.quote ? `<p class="hero-quote-inline">${escapeHtml(m.quote)}</p>` : ''}
+                ${renderOptionalAudio(m, true)}
+              </div>
+            </section>
+          `;
+        }
+
+        if (layout === 'hero-cinema') {
+          return `
+            <section id="node-${escapeHtml(m.id)}" class="journey-screen screen-hero-cinema" data-screen-type="milestone" data-stage-idx="${idx}" data-hero-mode="true">
+              <img class="cinema-parallax-layer" src="${escapeHtml(m.backgroundImage)}" alt="${escapeHtml(m.title)}" loading="lazy" decoding="async" />
+              <div class="cinema-vignette" aria-hidden="true"></div>
+              <div class="cinema-curtain-top" aria-hidden="true"></div>
+              <div class="cinema-curtain-bottom" aria-hidden="true"></div>
+              <div class="cinema-story-overlay">
+                <span class="classic-hero-kicker">${escapeHtml(m.label)}</span>
+                <h2>${escapeHtml(m.title)}</h2>
+                <p>${escapeHtml(m.description)}</p>
+                ${m.quote ? `<p class="hero-quote-inline">${escapeHtml(m.quote)}</p>` : ''}
+                ${renderOptionalAudio(m, true)}
+              </div>
+            </section>
+          `;
+        }
+
+        if (layout === 'hero') {
+          return `
+            <section id="node-${escapeHtml(m.id)}" class="journey-screen screen-hero-classic" data-screen-type="milestone" data-stage-idx="${idx}" data-hero-mode="true">
+              <img class="classic-hero-img" src="${escapeHtml(m.backgroundImage)}" alt="${escapeHtml(m.title)}" loading="lazy" decoding="async" />
+              <div class="classic-hero-gradient" aria-hidden="true"></div>
+              <div class="classic-hero-text">
+                <span class="classic-hero-kicker">${escapeHtml(m.label)}</span>
+                <h2>${escapeHtml(m.title)}</h2>
+                <p>${escapeHtml(m.description)}</p>
+                ${m.quote ? `<p class="hero-quote-inline">${escapeHtml(m.quote)}</p>` : ''}
+                ${renderOptionalAudio(m, true)}
+              </div>
+            </section>
+          `;
+        }
+
+        const items = Array.isArray(m.photos) ? m.photos.filter((item) => item && item.src) : [];
+        const animClass = m.animation || 'anim-zoom-pop';
+        const countAttr = items.length >= 4 ? 'many' : String(items.length);
+        const layoutClass = items.length === 0 ? 'collage-layout is-single-col' : 'collage-layout';
+        let photoOrder = 0;
+
+        const mediaHtml = items
+          .map((item) => {
+            const isVideo = item.type === 'video' || /\.(mp4|webm|ogg)(\?.*)?$/i.test(String(item.src || ''));
+            if (isVideo) {
+              const posterAttr = item.poster ? ` poster="${escapeHtml(item.poster)}"` : '';
+              return `<div class="collage-media-item"><video controls playsinline preload="metadata"${posterAttr} src="${escapeHtml(item.src)}" aria-label="${escapeHtml(item.caption || m.title)}"></video></div>`;
+            }
+            const pIdx = photoOrder++;
+            const caption = item.caption || m.title;
+            return `
+              <button type="button" class="collage-media-item collage-photo-item" data-stage-idx="${idx}" data-photo-idx="${pIdx}" aria-label="${escapeHtml(lbPrefix + caption)}">
+                <img src="${escapeHtml(item.src)}" alt="${escapeHtml(caption)}" loading="lazy" decoding="async" />
+                <span class="photo-hover-caption">${escapeHtml(caption)}</span>
+              </button>
+            `;
+          })
+          .join('');
+
+        return `
+          <section id="node-${escapeHtml(m.id)}" class="journey-screen screen-collage ${escapeHtml(animClass)}" data-screen-type="milestone" data-stage-idx="${idx}" data-hero-mode="false">
+            <div class="${layoutClass}">
+              <div class="collage-text-col">
+                <span class="collage-kicker">${escapeHtml(m.label)}</span>
+                <h2 class="collage-title">${escapeHtml(m.title)}</h2>
+                <p class="collage-desc">${escapeHtml(m.description)}</p>
+                ${m.quote ? `<p class="collage-quote">${escapeHtml(m.quote)}</p>` : ''}
+                ${renderOptionalAudio(m, false)}
+                ${renderOptionalVideoEmbed(m)}
+              </div>
+              <div class="collage-gallery" data-count="${countAttr}">${mediaHtml}</div>
+            </div>
+          </section>
+        `;
+      }
+
+      function renderAll() {
+        applyContentTexts();
+        setupWelcomeHero();
+        renderTopTimeline();
+
+        const chunks = [];
+        let morphCount = 0;
+        for (let i = 0; i < milestones.length; i++) {
+          const cur = milestones[i];
+          const next = milestones[i + 1];
+          if (cur && next && cur.layout === 'diagonal-split' && next.layout === 'diagonal-split' && cur.morphWithNext !== false) {
+            chunks.push(renderDiagonalMorphGroup(cur, i, next, i + 1, morphCount++));
+            i++;
+          } else {
+            chunks.push(renderMilestoneSection(cur, i));
+          }
+        }
+
+        dynamicMount.innerHTML = chunks.join('');
+        screens = Array.from(container.querySelectorAll('.journey-screen'));
+        milestoneEls = Array.from(dynamicMount.querySelectorAll('.journey-screen'));
+        morphGroups = Array.from(dynamicMount.querySelectorAll('.diag-morph-group')).map((groupEl) => {
+          const idxA = Number(groupEl.dataset.stageA);
+          const idxB = Number(groupEl.dataset.stageB);
+          return {
+            groupEl,
+            stageEl: groupEl.querySelector('.diag-morph-stage'),
+            anchors: Array.from(groupEl.querySelectorAll('.diag-morph-anchor')),
+            panel0: groupEl.querySelector('.diag-story-panel-0'),
+            panel1: groupEl.querySelector('.diag-story-panel-1'),
+            m0: milestones[idxA] || null,
+            m1: milestones[idxB] || null,
+            lastT: -1
+          };
+        });
+        morphGroups.forEach((g) => applyMorphProgress(g, 0));
+        measureNodeCenters();
+        attachImageFallbacks();
+      }
+
+      // =========================================================================
+      // SCROLL FX, TIMELINE & ĐIỀU HƯỚNG
+      // =========================================================================
+      function measureNodeCenters() {
+        const buttons = horizontalNodesEl.querySelectorAll('.h-node-btn');
+        nodeCenters = Array.from(buttons).map((btn) => btn.offsetLeft + btn.offsetWidth / 2);
+      }
+
+      function updateTrackFillSmooth(containerTop, tops) {
+        if (nodeCenters.length < 2 || milestoneEls.length < 2) return;
+        if (nodeCenters[0] === 0 && nodeCenters[1] === 0) measureNodeCenters();
+        if (nodeCenters[0] === nodeCenters[1]) return;
+
+        const relTops = tops.map((t) => t - containerTop);
+        const lastIdx = milestoneEls.length - 1;
+        let floatIdx = 0;
+
+        if (relTops[0] >= 0) {
+          floatIdx = 0;
+        } else if (relTops[lastIdx] <= 0) {
+          floatIdx = lastIdx;
         } else {
-          scrollToScreen(screens[0], null, { relockWelcome: true });
+          for (let i = 0; i < lastIdx; i++) {
+            if (relTops[i] <= 0 && relTops[i + 1] >= 0) {
+              const span = Math.max(1, relTops[i + 1] - relTops[i]);
+              floatIdx = i + clamp(-relTops[i] / span, 0, 1);
+              break;
+            }
+          }
         }
-      } else if (e.key === 'End') {
-        e.preventDefault();
-        scrollToScreen(screens[screens.length - 1], null);
-      }
-    });
 
-    container.addEventListener('play', (e) => {
-      if ((e.target.tagName === 'AUDIO' || e.target.tagName === 'VIDEO') && window.JourneyBGM) {
-        window.JourneyBGM.duckFor(e.target);
-      }
-    }, true);
+        const lo = Math.floor(floatIdx);
+        const hi = Math.min(lastIdx, Math.ceil(floatIdx));
+        const frac = floatIdx - lo;
+        const startCenter = nodeCenters[0];
+        const targetCenter = nodeCenters[lo] + (nodeCenters[hi] - nodeCenters[lo]) * frac;
 
-    ['pause', 'ended'].forEach((evt) => {
-      container.addEventListener(evt, (e) => {
-        if ((e.target.tagName === 'AUDIO' || e.target.tagName === 'VIDEO') && window.JourneyBGM) {
-          window.JourneyBGM.unduckFor(e.target);
+        trackFillEl.classList.add('is-scrubbing');
+        trackFillEl.style.left = `${startCenter}px`;
+        trackFillEl.style.width = `${Math.max(0, targetCenter - startCenter).toFixed(1)}px`;
+      }
+
+      function updateTrackFillPosition(activeStageIdx) {
+        measureNodeCenters();
+        if (nodeCenters.length < 2) {
+          trackFillEl.style.width = '0px';
+          return;
         }
-      }, true);
-    });
-
-    dynamicMount.addEventListener('click', (e) => {
-      const btn = e.target.closest('.collage-photo-item');
-      if (!btn) return;
-      openLightbox(Number(btn.dataset.stageIdx), Number(btn.dataset.photoIdx), btn);
-    });
-
-    lightboxImg.addEventListener('load', () => { lightboxImg.style.opacity = '1'; });
-    lightboxImg.addEventListener('error', () => {
-      if (!lightboxModal.classList.contains('is-open')) return;
-      if (lightboxImg.getAttribute('src') !== window.JOURNEY_FALLBACK_IMG) {
-        lightboxImg.src = window.JOURNEY_FALLBACK_IMG;
+        const startCenter = nodeCenters[0];
+        trackFillEl.classList.remove('is-scrubbing');
+        trackFillEl.style.left = `${startCenter}px`;
+        if (activeStageIdx <= 0) {
+          trackFillEl.style.width = '0px';
+          return;
+        }
+        const activeCenter = nodeCenters[Math.min(activeStageIdx, nodeCenters.length - 1)];
+        trackFillEl.style.width = `${Math.max(0, activeCenter - startCenter)}px`;
       }
-      lightboxImg.style.opacity = '1';
-    });
 
-    lightboxClose.addEventListener('click', closeLightbox);
-    lightboxPrev.addEventListener('click', () => stepLightbox(-1));
-    lightboxNext.addEventListener('click', () => stepLightbox(1));
-    lightboxModal.addEventListener('click', (e) => { if (e.target === lightboxModal) closeLightbox(); });
+      function updateTimelineUI(activeStageIdx, isHeroMode) {
+        if (activeStageIdx === null || activeStageIdx === undefined || Number.isNaN(activeStageIdx)) {
+          topBar.classList.remove('is-visible');
+          topBar.classList.add('is-hidden');
+          if (bgmBtn) bgmBtn.classList.remove('is-compact');
+          return;
+        }
+        topBar.classList.remove('is-hidden');
+        topBar.classList.add('is-visible');
+        topBar.classList.toggle('is-hero-mode', Boolean(isHeroMode));
+        if (bgmBtn) bgmBtn.classList.add('is-compact');
 
-    let touchStartX = null;
-    let touchStartY = null;
-    lightboxModal.addEventListener('touchstart', (e) => {
-      if (e.touches.length === 1) {
-        touchStartX = e.touches[0].clientX;
-        touchStartY = e.touches[0].clientY;
+        const sep = (content.timeline && content.timeline.badgeSeparator) || ' / ';
+        const currentItem = milestones[activeStageIdx];
+        if (currentItem) {
+          stageBadgeEl.textContent = `${currentItem.label}${sep}${String(milestones.length).padStart(2, '0')}`;
+        }
+
+        horizontalNodesEl.querySelectorAll('.h-node-btn').forEach((btn) => {
+          const idx = Number(btn.dataset.stageIdx);
+          const isActive = idx === activeStageIdx;
+          btn.classList.toggle('is-active', isActive);
+          btn.classList.toggle('is-passed', idx < activeStageIdx);
+          if (isActive) btn.setAttribute('aria-current', 'step');
+          else btn.removeAttribute('aria-current');
+        });
+
+        updateTrackFillPosition(activeStageIdx);
       }
-    }, { passive: true });
-    lightboxModal.addEventListener('touchend', (e) => {
-      if (touchStartX === null || touchStartY === null || e.changedTouches.length !== 1) return;
-      const dx = e.changedTouches[0].clientX - touchStartX;
-      const dy = e.changedTouches[0].clientY - touchStartY;
-      touchStartX = null;
-      touchStartY = null;
-      if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.25) stepLightbox(dx < 0 ? 1 : -1);
-    }, { passive: true });
 
-    setupCinemaParallax();
-    runScrollFx();
-  }
+      function runScrollFx() {
+        scrollFxRaf = null;
+        if (!screens.length) return;
+        const cRect = container.getBoundingClientRect();
+        const vh = Math.max(1, cRect.height);
+        const reduce = prefersReducedMotion();
 
-  renderAll();
-  preloadFinaleBackground();
-  loadCreditsText();
-  setWelcomeLocked(lockWelcomeEnabled);
-  bindEvents();
-  syncViewportBlocker();
-})();
+        const screenTops = screens.map((el) => el.getBoundingClientRect().top);
+        const milestoneTops = milestoneEls.map((el) => el.getBoundingClientRect().top);
+
+        for (let i = 0; i < screens.length; i++) {
+          const el = screens[i];
+          const rawP = (screenTops[i] - cRect.top) / vh;
+          const p = clamp(rawP, -1.2, 1.2);
+          if (reduce) {
+            el.classList.remove('has-scroll-fx');
+            continue;
+          }
+          if (el.id === 'node-intro') {
+            setCssVarIfChanged(el, '--welcome-p', clamp(rawP, -1, 0).toFixed(3));
+          } else if (el.classList.contains('screen-hero-magazine') || el.classList.contains('screen-hero-classic')) {
+            setCssVarIfChanged(el, '--p', p.toFixed(3));
+          } else if (el.classList.contains('screen-hero-cinema')) {
+            el.classList.add('has-scroll-fx');
+            const t = clamp((0.85 - Math.abs(rawP)) / (0.85 - 0.12), 0, 1);
+            const open = t * t * (3 - 2 * t);
+            const textT = clamp((open - 0.25) / 0.75, 0, 1);
+            setCssVarIfChanged(el, '--cinema-open', open.toFixed(3));
+            setCssVarIfChanged(el, '--cinema-text-op', textT.toFixed(3));
+            setCssVarIfChanged(el, '--cinema-text-scale', (0.94 + textT * 0.06).toFixed(3));
+          }
+        }
+
+        if (topBar.classList.contains('is-visible')) {
+          updateTrackFillSmooth(cRect.top, milestoneTops);
+        }
+
+        // Cập nhật Morph Chặng 01 → Chặng 02 dựa trên tọa độ 2 anchor
+        if (morphGroups.length) {
+          morphGroups.forEach((g) => {
+            if (g.anchors.length < 2) return;
+            const idx0 = screens.indexOf(g.anchors[0]);
+            const idx1 = screens.indexOf(g.anchors[1]);
+            if (idx0 === -1 || idx1 === -1) return;
+            const top0 = screenTops[idx0];
+            const top1 = screenTops[idx1];
+            const span = Math.max(1, top1 - top0);
+            const rawT = clamp((cRect.top - top0) / span, 0, 1);
+            applyMorphProgress(g, reduce ? (rawT >= 0.5 ? 1 : 0) : rawT);
+          });
+        }
+      }
+
+      function scheduleScrollFx() {
+        if (scrollFxRaf === null) scrollFxRaf = requestAnimationFrame(runScrollFx);
+      }
+
+      function activateScreen(el) {
+        if (!el) return;
+        const nextIdx = screens.indexOf(el);
+        if (nextIdx !== -1 && nextIdx !== currentScreenIdx) {
+          currentScreenIdx = nextIdx;
+          if (window.JourneyBGM) window.JourneyBGM.pauseAllNodeMedia();
+        }
+        el.classList.add('is-active');
+        syncMorphGroupStates();
+
+        if (el.dataset.screenType === 'milestone') {
+          updateTimelineUI(Number(el.dataset.stageIdx), el.dataset.heroMode === 'true');
+        } else if (el.dataset.screenType === 'finale') {
+          updateTimelineUI(null, false);
+          startFinaleSequence();
+        } else {
+          updateTimelineUI(null, false);
+        }
+      }
+
+      function syncActiveFromRatios() {
+        let bestEl = null;
+        let bestScore = 0;
+        ratios.forEach((score, el) => {
+          if (el === introEl && isWelcomeDismissed) return;
+          if (score > bestScore) {
+            bestScore = score;
+            bestEl = el;
+          }
+        });
+        if (bestEl && bestScore >= 0.25) activateScreen(bestEl);
+      }
+
+      function cancelGlide(keepJumpState) {
+        if (glideRafId !== null) {
+          cancelAnimationFrame(glideRafId);
+          glideRafId = null;
+        }
+        container.classList.remove('is-gliding');
+        if (!keepJumpState && isJumping) {
+          isJumping = false;
+          jumpTargetEl = null;
+          trackFillEl.classList.remove('is-scrubbing');
+          syncActiveFromRatios();
+        }
+      }
+
+      function smoothGlideTo(targetEl, onComplete) {
+        cancelGlide(true);
+        const startTop = container.scrollTop;
+        const targetTop = Math.max(
+          0,
+          startTop + (targetEl.getBoundingClientRect().top - container.getBoundingClientRect().top)
+        );
+        const dist = targetTop - startTop;
+
+        if (Math.abs(dist) < 2 || prefersReducedMotion()) {
+          container.scrollTop = targetTop;
+          runScrollFx();
+          if (onComplete) onComplete();
+          return;
+        }
+
+        const steps = Math.abs(dist) / Math.max(1, container.clientHeight);
+        const duration = Math.min(900, Math.max(480, 400 + steps * 70));
+        const startTime = performance.now();
+        container.classList.add('is-gliding');
+
+        function frame(now) {
+          const t = clamp((now - startTime) / duration, 0, 1);
+          const eased = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+          container.scrollTop = startTop + dist * eased;
+          runScrollFx();
+          if (t < 1) {
+            glideRafId = requestAnimationFrame(frame);
+          } else {
+            glideRafId = null;
+            container.scrollTop = targetTop;
+            container.classList.remove('is-gliding');
+            runScrollFx();
+            if (onComplete) onComplete();
+          }
+        }
+        glideRafId = requestAnimationFrame(frame);
+      }
+
+      function scrollToScreen(screenEl, stageIdxOverride) {
+        if (!screenEl) return;
+        const targetIdx = screens.indexOf(screenEl);
+        const isSwitching = targetIdx !== -1 && targetIdx !== currentScreenIdx;
+        if (targetIdx !== -1) currentScreenIdx = targetIdx;
+
+        screenEl.querySelectorAll('img[loading="lazy"]').forEach((img) => { img.loading = 'eager'; });
+
+        isJumping = true;
+        jumpTargetEl = screenEl;
+        if (isSwitching && window.JourneyBGM) window.JourneyBGM.pauseAllNodeMedia();
+
+        if (typeof stageIdxOverride === 'number') {
+          updateTimelineUI(stageIdxOverride, screenEl.dataset.heroMode === 'true');
+        } else if (screenEl.dataset.screenType === 'milestone') {
+          updateTimelineUI(Number(screenEl.dataset.stageIdx), screenEl.dataset.heroMode === 'true');
+        } else {
+          updateTimelineUI(null, false);
+        }
+
+        smoothGlideTo(screenEl, () => {
+          isJumping = false;
+          jumpTargetEl = null;
+          activateScreen(screenEl);
+          runScrollFx();
+        });
+      }
+
+      function setupCinemaParallax() {
+        if (prefersReducedMotion()) return;
+        dynamicMount.querySelectorAll('.screen-hero-cinema').forEach((cinemaEl) => {
+          const layer = cinemaEl.querySelector('.cinema-parallax-layer');
+          if (!layer) return;
+          let rafId = null;
+          let targetX = 0;
+          let targetY = 0;
+          const apply = () => {
+            rafId = null;
+            layer.style.transform = `translate3d(${targetX.toFixed(1)}px, ${targetY.toFixed(1)}px, 0) scale(1.06)`;
+          };
+          cinemaEl.addEventListener('mousemove', (e) => {
+            const rect = cinemaEl.getBoundingClientRect();
+            targetX = -((e.clientX - rect.left) / Math.max(1, rect.width) - 0.5) * 24;
+            targetY = -((e.clientY - rect.top) / Math.max(1, rect.height) - 0.5) * 18;
+            if (rafId === null) rafId = requestAnimationFrame(apply);
+          });
+          cinemaEl.addEventListener('mouseleave', () => {
+            targetX = 0;
+            targetY = 0;
+            if (rafId === null) rafId = requestAnimationFrame(apply);
+          });
+        });
+      }
+
+      // =========================================================================
+      // GẮN TOÀN BỘ SỰ KIỆN
+      // =========================================================================
+      function bindEvents() {
+        horizontalNodesEl.addEventListener('click', (e) => {
+          if (isViewportBlocked || isWelcomeLocked || isNetflixIntroPlaying) return;
+          const btn = e.target.closest('.h-node-btn');
+          if (!btn) return;
+          const target = document.getElementById(btn.dataset.targetId);
+          if (target) scrollToScreen(target, Number(btn.dataset.stageIdx));
+        });
+
+        const startBtn = document.getElementById('startJourneyBtn');
+        if (startBtn) {
+          startBtn.addEventListener('click', () => {
+            if (isViewportBlocked || isNetflixIntroPlaying) return;
+            const first = milestones[0] && document.getElementById(`node-${milestones[0].id}`);
+            if (first) playNetflixIntro(first);
+          });
+        }
+
+        if (finaleButtonsGroup) {
+          finaleButtonsGroup.addEventListener('click', (e) => {
+            const btn = e.target.closest('[data-finale-action]');
+            if (!btn) return;
+            const action = btn.dataset.finaleAction;
+            if (action === 'replayCredits') {
+              showFinaleStage('credits');
+            } else {
+              relockWelcome();
+            }
+          });
+        }
+
+        if (finaleCreditsSkipBtn) {
+          finaleCreditsSkipBtn.addEventListener('click', () => showFinaleStage('end'));
+        }
+
+        if (finaleCreditsViewport) {
+          const ffOn = () => { creditsFastForward = true; };
+          const ffOff = () => { creditsFastForward = false; };
+          finaleCreditsViewport.addEventListener('pointerdown', ffOn);
+          finaleCreditsViewport.addEventListener('pointerup', ffOff);
+          finaleCreditsViewport.addEventListener('pointercancel', ffOff);
+          finaleCreditsViewport.addEventListener('pointerleave', ffOff);
+          window.addEventListener('pointerup', ffOff);
+          window.addEventListener('pointercancel', ffOff);
+          window.addEventListener('blur', ffOff);
+        }
+
+        // Khóa cứng wheel/touch/middle-click khi còn ở Welcome hoặc đang chặn màn hình
+        container.addEventListener(
+          'wheel',
+          (e) => {
+            if (isViewportBlocked || isWelcomeLocked || isNetflixIntroPlaying) {
+              if (e.cancelable) e.preventDefault();
+              return;
+            }
+            cancelGlide(false);
+          },
+          { passive: false }
+        );
+
+        let touchStartYLock = 0;
+        container.addEventListener(
+          'touchstart',
+          (e) => {
+            if (e.touches.length === 1) touchStartYLock = e.touches[0].clientY;
+            if (!isViewportBlocked && !isWelcomeLocked && !isNetflixIntroPlaying) cancelGlide(false);
+          },
+          { passive: true }
+        );
+
+        container.addEventListener(
+          'touchmove',
+          (e) => {
+            if (isViewportBlocked || isNetflixIntroPlaying) {
+              if (e.cancelable) e.preventDefault();
+              return;
+            }
+            if (isWelcomeLocked && e.touches.length === 1) {
+              const dy = Math.abs(e.touches[0].clientY - touchStartYLock);
+              if (dy > 4 && e.cancelable) e.preventDefault();
+            }
+          },
+          { passive: false }
+        );
+
+        container.addEventListener('mousedown', (e) => {
+          if (e.button === 1 && (isViewportBlocked || isWelcomeLocked || isNetflixIntroPlaying)) {
+            e.preventDefault();
+          }
+        });
+
+        const observer = new IntersectionObserver(
+          (entries) => {
+            const vh = Math.max(1, container.clientHeight);
+            entries.forEach((entry) => {
+              if (entry.target === introEl && isWelcomeDismissed) {
+                ratios.set(entry.target, 0);
+                return;
+              }
+              const visibleRatio = entry.intersectionRatio;
+              const visibleViewportFrac = entry.intersectionRect ? entry.intersectionRect.height / vh : 0;
+              ratios.set(entry.target, Math.max(visibleRatio, visibleViewportFrac));
+              // Chỉ cập nhật ratios trong lúc chạy hiệu ứng mở màn, tránh observer bật sớm is-active phá nhịp reveal
+              if (isNetflixIntroPlaying) return;
+              const isMorphAnchor = entry.target.classList.contains('diag-morph-anchor');
+              if (visibleRatio >= 0.32 || visibleViewportFrac >= 0.42 || (isMorphAnchor && entry.isIntersecting)) {
+                if (!isJumping || entry.target === jumpTargetEl) entry.target.classList.add('is-active');
+              } else if (!entry.isIntersecting && entry.target !== introEl) {
+                entry.target.classList.remove('is-active');
+                if (entry.target === finaleSection) resetFinaleSequence();
+              }
+            });
+            if (isNetflixIntroPlaying) return;
+            syncMorphGroupStates();
+            if (isJumping || isWelcomeLocked || isViewportBlocked) return;
+            syncActiveFromRatios();
+          },
+          {
+            root: container,
+            threshold: [0, 0.01, 0.15, 0.32, 0.45, 0.6, 0.8]
+          }
+        );
+
+        screens.forEach((s) => {
+          ratios.set(s, s === introEl ? 1 : 0);
+          observer.observe(s);
+        });
+
+        container.addEventListener('scroll', scheduleScrollFx, { passive: true });
+
+        let resizeRaf = null;
+        window.addEventListener('resize', () => {
+          if (resizeRaf) cancelAnimationFrame(resizeRaf);
+          resizeRaf = requestAnimationFrame(() => {
+            syncViewportBlocker();
+            if (welcomePanApi) welcomePanApi.recalc();
+            measureNodeCenters();
+            runScrollFx();
+            const active = screens[currentScreenIdx];
+            if (active && active.dataset.screenType === 'milestone') {
+              updateTrackFillPosition(Number(active.dataset.stageIdx));
+            }
+          });
+        });
+
+        window.addEventListener('load', () => {
+          syncViewportBlocker();
+          if (welcomePanApi) welcomePanApi.recalc();
+          measureNodeCenters();
+          runScrollFx();
+        });
+
+        window.addEventListener('keydown', (e) => {
+          if (isViewportBlocked || isNetflixIntroPlaying) {
+            if (['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', 'Home', 'End', ' '].includes(e.key)) {
+              e.preventDefault();
+            }
+            return;
+          }
+
+          if (lightboxModal.classList.contains('is-open')) {
+            if (e.key === 'Escape') closeLightbox();
+            else if (e.key === 'ArrowLeft') stepLightbox(-1);
+            else if (e.key === 'ArrowRight') stepLightbox(1);
+            else if (e.key === 'Tab') {
+              const focusables = [lightboxClose, lightboxPrev, lightboxNext].filter((el) => el && !el.classList.contains('is-hidden'));
+              if (!focusables.length) return;
+              const first = focusables[0];
+              const last = focusables[focusables.length - 1];
+              if (!focusables.includes(document.activeElement)) { e.preventDefault(); first.focus(); }
+              else if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+              else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+            }
+            return;
+          }
+
+          if (finaleStage === 'credits' && e.key === 'Escape') {
+            showFinaleStage('end');
+            return;
+          }
+
+          const tag = e.target && e.target.tagName ? e.target.tagName : '';
+          if (['INPUT', 'TEXTAREA', 'SELECT', 'AUDIO', 'VIDEO'].includes(tag) || (e.target && e.target.isContentEditable)) return;
+
+          if (isWelcomeLocked) {
+            if (e.key === 'ArrowLeft' && welcomePanApi && welcomePanApi.canPan()) { e.preventDefault(); welcomePanApi.step(-1); }
+            else if (e.key === 'ArrowRight' && welcomePanApi && welcomePanApi.canPan()) { e.preventDefault(); welcomePanApi.step(1); }
+            else if (['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', 'Home', 'End'].includes(e.key)) {
+              e.preventDefault();
+            } else if (e.key === ' ' && tag !== 'BUTTON' && e.target.id !== 'welcomeBgViewport') {
+              e.preventDefault();
+            }
+            return;
+          }
+
+          const minIdx = isWelcomeDismissed ? 1 : 0;
+          if (e.key === 'ArrowDown' || e.key === 'PageDown') {
+            if (currentScreenIdx < screens.length - 1) {
+              e.preventDefault();
+              scrollToScreen(screens[currentScreenIdx + 1]);
+            }
+          } else if (e.key === 'ArrowUp' || e.key === 'PageUp') {
+            if (currentScreenIdx > minIdx) {
+              e.preventDefault();
+              scrollToScreen(screens[currentScreenIdx - 1]);
+            }
+          } else if (e.key === 'Home') {
+            e.preventDefault();
+            scrollToScreen(screens[minIdx]);
+          } else if (e.key === 'End') {
+            e.preventDefault();
+            scrollToScreen(screens[screens.length - 1]);
+          }
+        });
+
+        container.addEventListener('play', (e) => {
+          if ((e.target.tagName === 'AUDIO' || e.target.tagName === 'VIDEO') && window.JourneyBGM) {
+            window.JourneyBGM.duckFor(e.target);
+          }
+        }, true);
+
+        ['pause', 'ended'].forEach((evt) => {
+          container.addEventListener(evt, (e) => {
+            if ((e.target.tagName === 'AUDIO' || e.target.tagName === 'VIDEO') && window.JourneyBGM) {
+              window.JourneyBGM.unduckFor(e.target);
+            }
+          }, true);
+        });
+
+        dynamicMount.addEventListener('click', (e) => {
+          const btn = e.target.closest('.collage-photo-item');
+          if (!btn) return;
+          openLightboxWithItems(getPhotosForStage(Number(btn.dataset.stageIdx)), Number(btn.dataset.photoIdx), btn);
+        });
+
+        lightboxImg.addEventListener('load', () => { lightboxImg.style.opacity = '1'; });
+        lightboxImg.addEventListener('error', () => {
+          if (!lightboxModal.classList.contains('is-open')) return;
+          if (lightboxImg.getAttribute('src') !== window.JOURNEY_FALLBACK_IMG) lightboxImg.src = window.JOURNEY_FALLBACK_IMG;
+          lightboxImg.style.opacity = '1';
+        });
+
+        lightboxClose.addEventListener('click', closeLightbox);
+        lightboxPrev.addEventListener('click', () => stepLightbox(-1));
+        lightboxNext.addEventListener('click', () => stepLightbox(1));
+        lightboxModal.addEventListener('click', (e) => { if (e.target === lightboxModal) closeLightbox(); });
+
+        let touchStartX = null;
+        let touchStartY = null;
+        lightboxModal.addEventListener('touchstart', (e) => {
+          if (e.touches.length === 1) {
+            touchStartX = e.touches[0].clientX;
+            touchStartY = e.touches[0].clientY;
+          }
+        }, { passive: true });
+        lightboxModal.addEventListener('touchend', (e) => {
+          if (touchStartX === null || touchStartY === null || e.changedTouches.length !== 1) return;
+          const dx = e.changedTouches[0].clientX - touchStartX;
+          const dy = e.changedTouches[0].clientY - touchStartY;
+          touchStartX = null;
+          touchStartY = null;
+          if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.25) stepLightbox(dx < 0 ? 1 : -1);
+        }, { passive: true });
+
+        setupCinemaParallax();
+        runScrollFx();
+      }
+
+      syncViewportBlocker();
+      renderAll();
+      bindEvents();
+    })();
