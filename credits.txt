@@ -11,26 +11,26 @@
 # =========================================================================
 [ALIGN: center]
 
-=== Hành Trình Của Chúng Ta ===
-> “Từng khoảnh khắc nhỏ ghép lại thành một ký ức thật đẹp.”
+=== CREDITS===
+> “Trang web có sự tham gia của các thành viên gồm”
 
 ---
 
 [SECTION] Ý tưởng & Kịch bản
-Thiết kế hành trình | Team Kỷ Niệm
-Nội dung & Câu chuyện | Tất cả thành viên
+Idea và thiết kế | Chihiro a.k.a Sói
+Kịch bản | Peanut
 
 [SECTION] Hình ảnh & Âm thanh
-Khoảnh khắc & Nhiếp ảnh | Album chung của cả nhóm
-Âm thanh & Nhạc nền | Pastel Music Box
+Artist tận tâm của nhóm | Meap :3
+Thu thập ảnh | vẫn là Sói XD
 
-[SECTION] Lời cảm ơn đặc biệt
-Gửi tới | Những người đã luôn ở bên
-Đồng hành từ | Chặng 01 đến Chặng 09
+[SECTION] Công ty TNHH "Một Mình Code"
+GuraNotFound a.k.a Mụp Không Thấy ᗜˬᗜ
+"Fullstack, Hosting, v.v..."
+
+[SECTION] "XQC" của nhóm :v
+Shiro Neko
 
 ---
 
-Cảm ơn bạn đã dành thời gian
-xem trọn vẹn hành trình này từ đầu đến cuối.
-
-Hẹn gặp lại ở những chặng đường rực rỡ hơn nữa!
+XD
