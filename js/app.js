@@ -173,6 +173,35 @@
         return true;
       }
 
+      // Luôn khôi phục DOM về đúng màn Welcome khi khởi động (tránh kẹt trạng thái cũ nếu HTML từng bị lưu ở màn kết)
+      function resetInitialDomState() {
+        isWelcomeDismissed = false;
+        isWelcomeLocked = welcomeCfg.lockWelcomeScroll !== false;
+        currentScreenIdx = 0;
+
+        if ('scrollRestoration' in history) {
+          try { history.scrollRestoration = 'manual'; } catch (_err) {}
+        }
+
+        if (introEl) {
+          introEl.classList.remove('is-welcome-dismissed', 'is-synced-enter', 'is-netflix-reveal');
+          introEl.classList.add('is-active');
+        }
+        if (container) {
+          container.classList.remove('is-gliding', 'is-intro-transitioning');
+          container.classList.toggle('is-welcome-locked', isWelcomeLocked);
+          container.scrollTop = 0;
+        }
+        if (finaleSection) {
+          finaleSection.classList.remove('is-active');
+        }
+        resetFinaleSequence();
+        updateTimelineUI(null, false);
+
+        const toastNode = document.getElementById('toastNotice');
+        if (toastNode) toastNode.classList.remove('is-show');
+      }
+
       // =========================================================================
       // ÁP DỤNG NỘI DUNG CHỮ TỪ content.js
       // =========================================================================
@@ -2211,6 +2240,7 @@
 
         window.addEventListener('load', () => {
           syncViewportBlocker();
+          if (isWelcomeLocked && !isWelcomeDismissed) container.scrollTop = 0;
           if (welcomePanApi) welcomePanApi.recalc();
           measureNodeCenters();
           runScrollFx();
@@ -2332,6 +2362,7 @@
         runScrollFx();
       }
 
+      resetInitialDomState();
       syncViewportBlocker();
       renderAll();
       bindEvents();

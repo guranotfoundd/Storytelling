@@ -1500,9 +1500,7 @@
       transition: none;
     }
 
-    /* 9B. SÂN KHẤU MORPH LIÊN TỤC CHẶNG 01 → CHẶNG 02 (GIỮ NGUYÊN BỐ CỤC, ĐỔI VỊ TRÍ & MÀU SẮC)
-       Mọi giá trị nội suy được JS xuất trực tiếp sang biến đơn (--sx-top, --c-x, --c-y, --c-s, ...)
-       để tránh lỗi lồng calc() hoặc trộn đơn vị px/% trên các trình duyệt khác nhau. */
+    /* 9B. SÂN KHẤU MORPH LIÊN TỤC CHẶNG 01 → CHẶNG 02 (GIỮ NGUYÊN BỐ CỤC, ĐỔI VỊ TRÍ & MÀU SẮC) */
     .diag-morph-group {
       position: relative;
       width: 100%;

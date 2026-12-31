@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="vi"><head>
+<html lang="vi" data-immersive-translate-page-theme="light"><head>
 <script data-gemini-client-app-runtime="true" data-bard-client-injected="true">(function() {
   // Rate limit: cap messages per 1000ms window to avoid freezing parent window on infinite log loops
   var MAX_MESSAGES_PER_SEC = 100;
@@ -675,17 +675,17 @@
   
   
   
-</head>
-<body>
+<style data-id="immersive-translate-input-injected-css"></style></head>
+<body class="">
   <!-- THANH TIMELINE NGANG CỐ ĐỊNH TRÊN CÙNG -->
   <header id="topTimelineBar" class="top-timeline-bar is-hidden" aria-label="Tiến trình hành trình">
     <div class="timeline-inner">
       <div class="timeline-track-wrap">
         <div class="timeline-track-base"></div>
-        <div id="timelineTrackFill" class="timeline-track-fill is-scrubbing" style="left: 17px; width: 799px;"></div>
+        <div id="timelineTrackFill" class="timeline-track-fill"></div>
         <nav id="horizontalNodes" class="horizontal-nodes" aria-label="Các chặng hành trình"></nav>
       </div>
-      <span id="stageBadgePill" class="stage-badge-pill">Chặng 09 / 09</span>
+      <span id="stageBadgePill" class="stage-badge-pill">Chặng 01 / 09</span>
     </div>
   </header>
 
@@ -696,7 +696,7 @@
   </button>
 
   <!-- LỚP CHUYỂN CẢNH NETFLIX (5 MẢNH → CHẶNG 01, KHÔNG TIẾNG, KHÔNG CHỮ) -->
-  <div id="netflixIntroOverlay" class="netflix-intro-overlay" aria-hidden="true" style="--welcome-gutter: #1f0915; --nfx-slash-top: 58%; --nfx-slash-bot: 44%; --nfx-radius: 18px;">
+  <div id="netflixIntroOverlay" class="netflix-intro-overlay" aria-hidden="true">
     <div id="netflixStage" class="netflix-stage">
       <div id="netflixDimmer" class="netflix-dimmer"></div>
       <div id="netflixSheen" class="netflix-sheen"></div>
@@ -707,11 +707,11 @@
   </div>
 
   <!-- KHUNG CUỘN CHÍNH -->
-  <main id="journeyContainer" class="journey-container">
+  <main id="journeyContainer" class="journey-container is-welcome-locked">
     <!-- MÀN HÌNH WELCOME -->
-    <section id="node-intro" class="journey-screen screen-intro is-active is-welcome-dismissed" data-screen-type="intro" style="--welcome-gutter: #1f0915; --welcome-p: 0.000;">
-      <div id="welcomeBgViewport" class="welcome-bg-viewport" role="button" tabindex="0" aria-label="Nhấn để xem phóng to ảnh nền mở đầu" style="--split-radius: 18px;">
-        <div id="welcomeBgTrack" class="welcome-bg-track mode-static-split" style="transform: translate3d(0px, 0px, 0px);"></div>
+    <section id="node-intro" class="journey-screen screen-intro is-active" data-screen-type="intro">
+      <div id="welcomeBgViewport" class="welcome-bg-viewport" role="button" tabindex="0" aria-label="Nhấn để xem phóng to ảnh nền mở đầu">
+        <div id="welcomeBgTrack" class="welcome-bg-track mode-static-split"></div>
       </div>
 
       <div class="welcome-scrim" aria-hidden="true"></div>
@@ -737,13 +737,13 @@
     <div id="dynamicNodesMount"></div>
 
     <!-- MÀN HÌNH KẾT (3 GIAI ĐOẠN) -->
-    <section id="node-finale" class="journey-screen screen-finale is-active stage-end" data-screen-type="finale">
+    <section id="node-finale" class="journey-screen screen-finale" data-screen-type="finale">
       <div class="ambient-orb orb-a" aria-hidden="true"></div>
       <div class="ambient-orb orb-b" aria-hidden="true"></div>
 
       <div id="finaleBgLayer" class="finale-bg-layer" aria-hidden="true">
         <img id="finaleBgImg" class="finale-bg-img" alt="" decoding="async">
-        <div id="finaleBgOverlay" class="finale-bg-overlay" style="--finale-bg-overlay: 0.36;"></div>
+        <div id="finaleBgOverlay" class="finale-bg-overlay"></div>
       </div>
 
       <!-- Giai đoạn 1: Cảm ơn vì đã đồng hành (3–4s) -->
@@ -752,7 +752,7 @@
         <h2 id="finaleIntroTitle" class="finale-title">Cảm Ơn Vì Đã Đồng Hành</h2>
         <p id="finaleIntroSubtitle" class="finale-subtitle">Mỗi khoảnh khắc đều thật đáng quý. Đợi một chút để xem phần credit nhé...</p>
         <div class="finale-intro-progress" aria-hidden="true">
-          <div id="finaleIntroProgressFill" class="finale-intro-progress-fill" style="transform: scaleX(1);"></div>
+          <div id="finaleIntroProgressFill" class="finale-intro-progress-fill"></div>
         </div>
       </div>
 
@@ -760,7 +760,7 @@
       <div id="finaleCreditsView" class="finale-stage finale-credits-view" aria-label="Danh sách thực hiện">
         <button id="finaleCreditsSkipBtn" type="button" class="finale-credits-skip-btn">Bỏ qua ›</button>
         <div id="finaleCreditsViewport" class="finale-credits-viewport">
-          <div id="finaleCreditsTrack" class="finale-credits-track align-center" style="transform: translate3d(0px, -5.7px, 0px);"><div class="credit-spacer"></div><div class="credit-spacer"></div><div class="credit-spacer"></div><h3 class="credit-title">HÀNH TRÌNH CỦA CHÚNG TA</h3><p class="credit-quote">“Cảm ơn vì đã cùng nhau viết nên những ký ức thật đẹp.”</p><div class="credit-spacer"></div><hr class="credit-divider"><div class="credit-spacer"></div><div class="credit-section">Ý TƯỞNG &amp; KỊCH BẢN</div><div class="credit-pair"><span class="credit-role">Chủ nhiệm dự án</span><span class="credit-name">Nhóm Storytelling</span></div><div class="credit-pair"><span class="credit-role">Biên tập nội dung</span><span class="credit-name">Cả team cùng góp sức</span></div><div class="credit-spacer"></div><div class="credit-section">THIẾT KẾ &amp; HÌNH ẢNH</div><div class="credit-pair"><span class="credit-role">Minh họa &amp; Bố cục</span><span class="credit-name">Pastel Studio</span></div><div class="credit-pair"><span class="credit-role">Chỉnh màu &amp; Tuyển ảnh</span><span class="credit-name">Ban Kỷ Niệm</span></div><div class="credit-spacer"></div><div class="credit-section">ÂM THANH &amp; KỸ THUẬT</div><div class="credit-pair"><span class="credit-role">Nhạc nền &amp; Hiệu ứng</span><span class="credit-name">Hộp Nhạc Pastel</span></div><div class="credit-pair"><span class="credit-role">Lập trình &amp; Hoạt ảnh</span><span class="credit-name">Team Dev Web</span></div><div class="credit-spacer"></div><hr class="credit-divider"><div class="credit-spacer"></div><div class="credit-section">LỜI CẢM ƠN ĐẶC BIỆT</div><p class="credit-line">Gửi đến tất cả những người bạn đã luôn đồng hành</p><p class="credit-line">từ những bước đi đầu tiên cho tới tận hôm nay.</p><div class="credit-spacer"></div><p class="credit-quote">“Hẹn gặp lại ở những chặng đường rực rỡ hơn nữa!”</p><div class="credit-spacer"></div><h3 class="credit-title">2026 · THE END</h3><div class="credit-spacer"></div></div>
+          <div id="finaleCreditsTrack" class="finale-credits-track align-center"></div>
         </div>
         <div id="finaleCreditsHint" class="finale-credits-hint">Giữ chuột / chạm để tua nhanh 3×</div>
       </div>
@@ -770,7 +770,7 @@
         <span id="finaleEndTag" class="finale-tag">🌸 HẾT CHẶNG ĐƯỜNG</span>
         <h2 id="finaleEndTitle" class="finale-title">Hẹn Gặp Lại Ở Chương Mới</h2>
         <p id="finaleEndSubtitle" class="finale-subtitle">Cảm ơn bạn đã đi cùng chúng mình đến tận những dòng cuối cùng.</p>
-        <div id="finaleButtonsGroup" class="finale-buttons-group"><button type="button" class="btn-primary-pill" data-finale-action="replay">Quay lại từ đầu ↑</button><button type="button" class="btn-secondary-pill" data-finale-action="replayCredits">Xem lại credit ♪</button></div>
+        <div id="finaleButtonsGroup" class="finale-buttons-group"></div>
 
         
         
@@ -797,7 +797,7 @@
   <div id="toastNotice" class="toast-notice" role="status" aria-live="polite"></div>
 
   <!-- LỚP CHẶN MÀN HÌNH DỌC & MÀN HÌNH NHỎ -->
-  <aside id="screenBlocker" class="screen-blocker" role="alert" aria-live="assertive" aria-hidden="true">
+  <aside id="screenBlocker" class="screen-blocker" role="alert" aria-live="assertive">
     <div class="screen-blocker-card">
       <div class="screen-blocker-icon" aria-hidden="true">
         <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -807,7 +807,7 @@
       </div>
       <h2 id="screenBlockerTitle" class="screen-blocker-title">Xoay ngang hoặc mở rộng màn hình</h2>
       <p id="screenBlockerDesc" class="screen-blocker-desc">Trang hành trình được thiết kế tối ưu cho màn hình ngang rộng rãi để các hiệu ứng chuyển cảnh hiển thị đẹp và mượt nhất.</p>
-      <div id="screenBlockerSizeBadge" class="screen-blocker-size-badge">Hiện tại: 1860 × 852 px · Tối thiểu: 960 × 540 px</div>
+      <div id="screenBlockerSizeBadge" class="screen-blocker-size-badge">Tối thiểu: 960 × 540 px</div>
       <span id="screenBlockerHint" class="screen-blocker-hint">Hãy xoay ngang thiết bị hoặc kéo rộng cửa sổ trình duyệt nhé!</span>
     </div>
   </aside>
