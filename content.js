@@ -12,7 +12,7 @@
         navPrevAria: 'Xem mảnh ảnh trước',
         navNextAria: 'Xem mảnh ảnh tiếp theo',
         viewportAria: 'Nhấn để xem phóng to ảnh nền mở đầu',
-        defaultCaption: 'Ảnh mở đầu hành trình',
+        defaultCaption: 'XD',
         fallbackCaption: 'Không tải được ảnh mở đầu',
         triptychCaptions: {
           left: 'Mảnh bên trái',
@@ -55,22 +55,22 @@
 
       // 3. Nội dung chữ cho 9 chặng hành trình (m1 → m9)
       chapters: {
-        m1: {
+      m1: {
           label: 'Chặng 01',
           title: 'Hành Trình  ̶X̶â̶m̶ ̶C̶h̶i̶ế̶m̶  Giải Cứu Thế Giới',
-          description: 'Xưu xửa xừa xưa có một chú mèo nhỏ sống cùng vị giáo sư già, một hôm ông ấy quyết định nướng bánh để ăn mừng "bột cỏ"-phát minh mới nhưng không may vị giáo sư ấy lại bỏ nhầm chính phát minh của mình vào trong bột làm bánh và "BÙM" chiếc bánh cupcake bắt đầu cử động. Sống chung với giáo sư một thời gian cupcake nhỏ dàn cảm thấy căm ghét loài người vì họ ăn đồng loại, bạn bè của nó một cách ngấu nghiến vậy nên nó đã đánh cắp công thức bột cỏ và bỏ trốn khỏi nhà giáo sư để xây dựng một đội quân bánh kẹo xâm chiếm thế giới.... Để giải cứu thế giới, giáo sư đã chế lại bột cỏ với một chút tinh chỉnh, ông rắc nó lên mình chú mèo nhỏ, lập tức chú mèo biến thành người và được giao nhiệm vụ thay ông giải cứu thế giới. Tuy vẫn còn lo lắng cho ông nhưng chú mèo vẫn quyết tâm thực hiện nhiệm vụ của giáo sư giao cho mình',
-          quote: '“Và từ đó hành trình của Nina bắt đầu.”'
+          description: 'Lỡ trộn nhầm mẫu unstable của "bột cỏ" vào mẻ bánh, vị giáo sư vô tình tạo ra chiếc cupcake biết đi, trộm công thức để lập đội quân xâm chiếm thế giới. Không còn cách nào khác, ông tinh chỉnh lại loại bột, biến chú mèo nhỏ thành người thay mình cứu nhân loại.',
+          quote: '“Và từ đó hành trình của "cô mèo nhỏ" Nina bắt đầu.”'
         },
         m2: {
           label: 'Chặng 02',
-          title: 'Bản Phác Thảo Giấc Mơ',
-          description: 'Giữ lại dáng hình quen thuộc nhưng phóng gần hơn và đổi sắc tím lavender dịu mắt — nơi những ý tưởng đầu tiên bắt đầu lớn lên từng ngày.',
-          quote: '“Nhìn gần hơn một chút, ta thấy cả bầu trời ước mơ.”'
+          title: 'Thông Tin Cá Nhân',
+          description: 'Một Fact mà chỉ có nhưng mực đời đầu mới biết',
+          quote: '“Nina là con mực hehehehe”'
         },
         m3: {
           label: 'Chặng 03',
-          title: 'Những Mảnh Ghép Đầu Tiên',
-          description: 'Không khung viền gò bó — thỏa sức xếp nhiều tấm ảnh kỷ niệm của cả team lên nền kem chấm bi hồng pastel.',
+          title: 'Kỉ Niệm Năm Đầu Tiên Hội Mực Gắn Bó Với Nina',
+          description: 'rất nhiều niềm vui không thể nói hết',
           quote: '“Mỗi tấm ảnh là một tiếng cười còn vang mãi.”',
           captions: [
             'Khoảnh khắc hội ngộ đầu tiên',
@@ -80,9 +80,9 @@
         },
         m4: {
           label: 'Chặng 04',
-          title: 'Nhịp Điệu & Hậu Trường',
-          description: 'Những buổi thức khuya chỉnh từng chi tiết nhỏ và chia sẻ các đoạn voice/nhạc kỷ niệm cùng nhau.',
-          quote: '“Có nhạc nền đi cùng, đường dài cũng hóa ngắn.”',
+          title: "Let's Her Cook",
+          description: 'Những content thú vị và cũng không kém phần sussy',
+          quote: '“content rất hay, mực con rất thích, triệu like =))))))”',
           audioLabel: 'Voice hậu trường chặng 04',
           captions: [
             'Góc thu âm và chọn nhạc nền',
@@ -91,26 +91,26 @@
         },
         m5: {
           label: 'Chặng 05',
-          title: 'Cột Mốc Bứt Phá',
-          description: 'Màn hồng pastel tách mở như khung phim điện ảnh, không gian dịch chuyển mượt mà theo từng chuyển động chuột.',
+          title: 'Debut Model 2.0 siêu PÙNG LỖ',
+          description: 'Absolute Cinema.',
           quote: ''
         },
         m6: {
           label: 'Chặng 06',
-          title: 'Sắc Màu Đồng Đội',
-          description: 'Mỗi thành viên góp một mảnh màu riêng để bức tranh chung trở nên rực rỡ và ấm áp hơn bao giờ hết.',
-          quote: '“Đi cùng nhau mới là điều tuyệt vời nhất.”',
+          title: 'Sắc Màu Đàn Mực Con',
+          description: 'Mỗi bé mực là một mảnh màu riêng để bức tranh chung trở nên rực rỡ và ấm áp hơn bao giờ hết.',
+          quote: '“Cọ láp càng nhiều mực con càng khoái =))))).”',
           captions: [
             'Góc kỷ niệm A',
             'Góc kỷ niệm B',
             'Góc kỷ niệm C'
           ]
         },
-        m7: {
+       m7: {
           label: 'Chặng 07',
-          title: 'Vượt Qua Thử Thách',
-          description: 'Từ những lần sửa đi sửa lại cho tới lúc mọi thứ chạy mượt mà trên màn hình rộng.',
-          quote: '“Không gì làm khó được khi cả team đồng lòng.”',
+          title: 'Nghĩ Ngơi Để Bức Tốc',
+          description: 'mực con chờ Nina đi mua sữa để thăm giáo sư ở nhà.',
+          quote: '“Khò....Khò....Khò......”',
           captions: [
             'Bức ảnh đáng nhớ',
             'Cùng nhau bứt phá'
@@ -118,8 +118,8 @@
         },
         m8: {
           label: 'Chặng 08',
-          title: 'Khoảnh Khắc Tỏa Sáng',
-          description: 'Bức tranh toàn cảnh tràn màn hình lưu giữ dấu ấn rực rỡ nhất trước khi bước vào chặng cuối.',
+          title: 'Kỉ Niệm 10000 sub Và Lần Đầu Đi Hobby',
+          description: 'Cột mốc to bự đầu tiên mà Nina và hội mực đạt được.',
           quote: ''
         },
         m9: {
