@@ -315,10 +315,10 @@
 
       // Cấu hình màn hình kết (3 giai đoạn: Cảm ơn → Credit → 2 nút + ảnh nền)
       window.JOURNEY_FINALE_CONFIG = {
-        introDurationMs: 5000,
+        introDurationMs: 3000,
         creditsFile: './credits.txt',
         creditsAlign: 'center',
-        creditsDurationSec: 22,
+        creditsDurationSec: 40,
         fastForwardRate: 3,
         backgroundImage: '',
         backgroundOverlayOpacity: 0.36
