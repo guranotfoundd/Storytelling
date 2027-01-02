@@ -53,7 +53,6 @@
       const finaleCreditsSkipBtn = document.getElementById('finaleCreditsSkipBtn');
       const finaleButtonsGroup = document.getElementById('finaleButtonsGroup');
 
-      // Tắt tôn trọng giảm chuyển động để animation chạy mượt kể cả khi Windows tắt Visual Effects
       const RESPECT_SYSTEM_REDUCED_MOTION = false;
       const reducedMotionQuery = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)');
       const prefersReducedMotion = () =>
@@ -81,8 +80,7 @@
       let lightboxClearToken = 0;
       let welcomePanApi = null;
 
-      // Trạng thái màn hình kết 3 giai đoạn
-      let finaleStage = 'idle'; // 'idle' | 'intro' | 'credits' | 'end'
+      let finaleStage = 'idle';
       let finaleIntroTimer = null;
       let finaleIntroRaf = null;
       let creditsRafId = null;
@@ -114,6 +112,13 @@
           .replace(/'/g, '&#39;');
       }
 
+      function safeCssVal(raw) {
+        if (raw === undefined || raw === null || raw === '') return '';
+        const s = String(raw).trim();
+        if (!s || /[;{}<>]|url\s*\(|expression\s*\(/i.test(s)) return '';
+        return s;
+      }
+
       function setCssVarIfChanged(el, name, nextVal) {
         if (!el) return;
         let map = lastVarValues.get(el);
@@ -138,7 +143,6 @@
         return { num: Number(m[1]), unit: m[2] || fallbackUnit };
       }
 
-      // Nội suy an toàn 2 giá trị CSS (tránh trộn đơn vị px/% khi 1 giá trị bằng 0)
       function lerpCssUnit(valA, valB, t, fallbackUnit) {
         const a = parseCssValue(valA, 0, fallbackUnit || 'px');
         const b = parseCssValue(valB, 0, fallbackUnit || 'px');
@@ -173,7 +177,147 @@
         return true;
       }
 
-      // Luôn khôi phục DOM về đúng màn Welcome khi khởi động (tránh kẹt trạng thái cũ nếu HTML từng bị lưu ở màn kết)
+      // =========================================================================
+      // HELPERS ẢNH CHÍNH & STICKER CHO CÁC CHẶNG CẮT CHÉO (CHẶNG 01 / 02)
+      // =========================================================================
+      function hasDiagMediaBlock(m) {
+        if (!m) return false;
+        if (m.sideImage && m.sideImage.src) return true;
+        return Array.isArray(m.stickers) && m.stickers.some((s) => s && s.src && s.anchor !== 'stage');
+      }
+
+      function hasDiagStageStickers(m) {
+        if (!m || !Array.isArray(m.stickers)) return false;
+        return m.stickers.some((s) => s && s.src && s.anchor === 'stage');
+      }
+
+      function buildDiagLightboxMap(m) {
+        const items = [];
+        let sideIdx = -1;
+        const stickerIdxMap = new Map();
+        if (!m) return { items, sideIdx, stickerIdxMap };
+
+        if (m.sideImage && m.sideImage.src && m.sideImage.clickable !== false) {
+          sideIdx = items.length;
+          items.push({ src: m.sideImage.src, caption: m.sideImage.caption || m.title || '' });
+        }
+        if (Array.isArray(m.stickers)) {
+          m.stickers.forEach((stk, i) => {
+            if (stk && stk.src && stk.clickable === true) {
+              stickerIdxMap.set(i, items.length);
+              items.push({ src: stk.src, caption: stk.caption || stk.alt || m.title || '' });
+            }
+          });
+        }
+        return { items, sideIdx, stickerIdxMap };
+      }
+
+      function getDiagPhotosForStage(stageIdx) {
+        return buildDiagLightboxMap(milestones[stageIdx]).items;
+      }
+
+      function buildStickerInlineStyle(stk) {
+        const styles = [];
+        ['left', 'right', 'top', 'bottom'].forEach((prop) => {
+          const val = safeCssVal(stk[prop]);
+          if (val) styles.push(`${prop}:${val}`);
+        });
+        const w = safeCssVal(stk.width);
+        if (w) styles.push(`--stk-w:${w}`);
+        const maxH = safeCssVal(stk.maxHeight);
+        if (maxH) styles.push(`--stk-max-h:${maxH}`);
+        if (stk.rotate !== undefined && stk.rotate !== null && stk.rotate !== '') {
+          const num = Number(stk.rotate);
+          if (Number.isFinite(num)) styles.push(`--stk-rot:${num}deg`);
+        }
+        if (Number.isFinite(Number(stk.zIndex))) {
+          styles.push(`z-index:${Math.round(Number(stk.zIndex))}`);
+        }
+        return styles.length ? ` style="${escapeHtml(styles.join(';'))}"` : '';
+      }
+
+      function renderStickerElement(stk, stkIdx, m, stageIdx, lbMap, extraClass) {
+        const lbIdx = lbMap.stickerIdxMap.get(stkIdx);
+        const alt = stk.caption || stk.alt || m.title || 'Sticker';
+        const styleAttr = buildStickerInlineStyle(stk);
+        const cls = `diag-sticker${extraClass ? ' ' + extraClass : ''}`;
+        if (lbIdx !== undefined) {
+          const lbPrefix = (content.lightbox && content.lightbox.zoomAriaPrefix) || 'Phóng to ảnh: ';
+          return `
+            <button type="button" class="${cls} is-clickable diag-media-lightbox-btn" data-diag-stage-idx="${stageIdx}" data-diag-photo-idx="${lbIdx}" aria-label="${escapeHtml(lbPrefix + alt)}"${styleAttr}>
+              <img src="${escapeHtml(stk.src)}" alt="${escapeHtml(alt)}" loading="eager" decoding="async" draggable="false" />
+            </button>
+          `;
+        }
+        return `
+          <div class="${cls}" aria-hidden="true"${styleAttr}>
+            <img src="${escapeHtml(stk.src)}" alt="" loading="eager" decoding="async" draggable="false" />
+          </div>
+        `;
+      }
+
+      function renderDiagMediaHtml(m, stageIdx) {
+        if (!hasDiagMediaBlock(m)) return '';
+        const lbMap = buildDiagLightboxMap(m);
+        const lbPrefix = (content.lightbox && content.lightbox.zoomAriaPrefix) || 'Phóng to ảnh: ';
+        const hasSideImg = Boolean(m.sideImage && m.sideImage.src);
+        let sideHtml = '';
+
+        if (hasSideImg) {
+          const si = m.sideImage;
+          const caption = si.caption || m.title || '';
+          const pStyles = [];
+          const w = safeCssVal(si.width);
+          const maxH = safeCssVal(si.maxHeight);
+          if (w) pStyles.push(`--diag-photo-w:${w}`);
+          if (maxH) pStyles.push(`--diag-photo-max-h:${maxH}`);
+          if (si.rotate !== undefined && si.rotate !== null && si.rotate !== '') {
+            const num = Number(si.rotate);
+            if (Number.isFinite(num)) pStyles.push(`--diag-photo-rot:${num}deg`);
+          }
+          const frameCls = si.frame === 'none' ? '' : ' has-frame';
+          const styleAttr = pStyles.length ? ` style="${escapeHtml(pStyles.join(';'))}"` : '';
+
+          if (lbMap.sideIdx !== -1) {
+            sideHtml = `
+              <button type="button" class="diag-side-photo${frameCls} diag-media-lightbox-btn" data-diag-stage-idx="${stageIdx}" data-diag-photo-idx="${lbMap.sideIdx}" aria-label="${escapeHtml(lbPrefix + caption)}"${styleAttr}>
+                <img src="${escapeHtml(si.src)}" alt="${escapeHtml(caption)}" loading="eager" decoding="async" draggable="false" />
+                ${caption ? `<span class="photo-hover-caption">${escapeHtml(caption)}</span>` : ''}
+              </button>
+            `;
+          } else {
+            sideHtml = `
+              <div class="diag-side-photo${frameCls}"${styleAttr}>
+                <img src="${escapeHtml(si.src)}" alt="${escapeHtml(caption)}" loading="eager" decoding="async" draggable="false" />
+              </div>
+            `;
+          }
+        }
+
+        const mediaStickersHtml = Array.isArray(m.stickers)
+          ? m.stickers
+              .map((stk, i) => (stk && stk.src && stk.anchor !== 'stage' ? renderStickerElement(stk, i, m, stageIdx, lbMap, '') : ''))
+              .join('')
+          : '';
+
+        return `
+          <div class="diag-media-wrap${hasSideImg ? '' : ' is-stickers-only'}">
+            ${sideHtml}
+            ${mediaStickersHtml}
+          </div>
+        `;
+      }
+
+      function renderDiagStageStickersHtml(m, stageIdx, slotClass, wrapEntry) {
+        if (!hasDiagStageStickers(m)) return '';
+        const lbMap = buildDiagLightboxMap(m);
+        const stickersHtml = m.stickers
+          .map((stk, i) => (stk && stk.src && stk.anchor === 'stage' ? renderStickerElement(stk, i, m, stageIdx, lbMap, 'diag-stage-sticker') : ''))
+          .join('');
+        const inner = `<div class="diag-stage-stickers ${escapeHtml(slotClass)}"${slotClass === 'is-slot-1' ? ' aria-hidden="true" inert' : ''}>${stickersHtml}</div>`;
+        return wrapEntry ? `<div class="diag-stage-stickers-entry">${inner}</div>` : inner;
+      }
+
       function resetInitialDomState() {
         isWelcomeDismissed = false;
         isWelcomeLocked = welcomeCfg.lockWelcomeScroll !== false;
@@ -955,7 +1099,6 @@
         stopNetflixIntro();
         isNetflixIntroPlaying = true;
 
-        // Đồng bộ màu khe hở & góc đường cắt chéo theo cấu hình thực tế
         if (welcomeCfg.splitGapColor) {
           netflixOverlay.style.setProperty('--welcome-gutter', String(welcomeCfg.splitGapColor));
         }
@@ -979,7 +1122,6 @@
           const radius = stripEl ? Number(stripEl.dataset.radius) || 18 : 18;
           netflixOverlay.style.setProperty('--nfx-radius', `${radius}px`);
 
-          // Dựng bản sao đúng tọa độ từng mảnh hiện tại (tính cả tọa độ nghỉ để vuốt thẳng chuẩn kể cả khi bấm sớm)
           sourcePanes.forEach((srcPane, idx) => {
             const rect = srcPane.getBoundingClientRect();
             if (rect.width < 2 || rect.height < 2) return;
@@ -1023,7 +1165,6 @@
             });
           });
 
-          // Dựng tia sáng dọc ngay đúng giữa các khe hở sau khi 5 mảnh thẳng hàng
           if (netflixBeams && clones.length > 1) {
             const beamsHtml = [];
             for (let i = 0; i < clones.length - 1; i++) {
@@ -1036,7 +1177,6 @@
           }
         }
 
-        // Nhân bản tạm scrim & chữ Welcome để tan ra mượt mà thay vì biến mất đột ngột
         const origScrim = introEl ? introEl.querySelector('.welcome-scrim') : null;
         const origContent = introEl ? introEl.querySelector('.welcome-content') : null;
         if (origScrim || origContent) {
@@ -1058,14 +1198,12 @@
           netflixOverlay.appendChild(fadeWrap);
         }
 
-        // Phủ ngay overlay ở opacity: 1 rồi mới ẩn Welcome & chuẩn bị Chặng 01 (không bị chớp nền / giật scrollbar)
         netflixOverlay.classList.add('is-running');
         void netflixOverlay.offsetWidth;
 
         container.classList.add('is-intro-transitioning');
         dismissWelcomeHard();
 
-        // Xóa is-active trên cả anchor đích và anh em trong nhóm morph nếu có
         const morphGroupId = targetScreenEl.dataset.morphGroup;
         if (morphGroupId !== undefined) {
           document.querySelectorAll(`.diag-morph-anchor[data-morph-group="${morphGroupId}"]`).forEach((a) => {
@@ -1080,7 +1218,6 @@
         container.scrollTop = 0;
         runScrollFx();
 
-        // Nhịp 1 (double rAF): đảm bảo trình duyệt vẽ frame đầu khớp Welcome rồi mới vuốt thẳng & zoom nhẹ
         const raf1 = requestAnimationFrame(() => {
           const raf2 = requestAnimationFrame(() => {
             if (!isNetflixIntroPlaying) return;
@@ -1093,12 +1230,10 @@
         });
         netflixRafIds.push(raf1);
 
-        // Nhịp 2: Làm tối nhẹ nền, quét ánh sáng sheen + thắp sáng các tia khe dọc
         netflixTimers.push(setTimeout(() => {
           netflixOverlay.classList.add('is-spotlight');
         }, 320));
 
-        // Nhịp 3: Tách so le 5 mảnh bay thẳng ra khỏi đường hàng ngang + lộ sẵn mảng chéo Chặng 01
         netflixTimers.push(setTimeout(() => {
           netflixOverlay.classList.add('is-parting');
           const mid = (clones.length - 1) / 2;
@@ -1112,14 +1247,12 @@
           });
         }, 760));
 
-        // Nhịp 3B: Phóng tia sáng chéo khớp cạnh Chặng 01 và cho nhân vật + chữ trượt vào
         netflixTimers.push(setTimeout(() => {
           if (isDiagTarget) netflixOverlay.classList.add('is-slash');
           targetScreenEl.classList.add('is-active');
           syncMorphGroupStates();
         }, 800));
 
-        // Nhịp 4: Mờ dần overlay mượt (đã sửa lỗi CSS override!) & trả điều khiển cho Chặng 01
         netflixTimers.push(setTimeout(() => {
           netflixOverlay.classList.add('is-fading-out');
         }, 1280));
@@ -1136,7 +1269,7 @@
       }
 
       // =========================================================================
-      // SÂN KHẤU MORPH LIÊN TỤC CHẶNG 01 → CHẶNG 02
+      // SÂN KHẤU MORPH LIÊN TỤC CHẶNG 01 → CHẶNG 02 (HỖ TRỢ ẢNH + STICKER)
       // =========================================================================
       function syncMorphGroupStates() {
         morphGroups.forEach((g) => {
@@ -1150,6 +1283,14 @@
         });
       }
 
+      function toggleMorphSlotA11y(el, isVisible) {
+        if (!el) return;
+        el.style.pointerEvents = isVisible ? 'auto' : 'none';
+        el.setAttribute('aria-hidden', String(!isVisible));
+        if (isVisible) el.removeAttribute('inert');
+        else el.setAttribute('inert', '');
+      }
+
       function applyMorphProgress(g, rawT) {
         if (!g || !g.stageEl || !g.m0 || !g.m1) return;
         const clamped = clamp(rawT, 0, 1);
@@ -1157,7 +1298,6 @@
         if (g.lastT === rounded) return;
         g.lastT = rounded;
 
-        // Smoothstep để gia tốc mềm mượt hai đầu
         const eased = clamped * clamped * (3 - 2 * clamped);
         const inv = 1 - eased;
         const m0 = g.m0;
@@ -1172,7 +1312,6 @@
         const sxTop = w0Top + (w1Top - w0Top) * eased;
         const sxBot = w0Bot + (w1Bot - w0Bot) * eased;
 
-        // Bản mobile (<= 860px): đảo độ dốc đường cắt ngang
         const syLeft = 64 - eased * 12;
         const syRight = 56 + eased * 12;
 
@@ -1225,29 +1364,50 @@
         setCssVarIfChanged(el, '--aura-y', `${(14 * eased).toFixed(2)}%`);
         setCssVarIfChanged(el, '--aura-s', (0.92 + 0.22 * eased).toFixed(3));
 
-        // Tách nhịp ẩn/hiện 2 đoạn chữ để không bao giờ chồng đè lên nhau
+        // Tách nhịp ẩn/hiện 2 đoạn chữ + ảnh/sticker để không bao giờ chồng đè
         const p0Op = clamp(1 - clamped / 0.42, 0, 1);
         const p0Y = -(1 - p0Op) * 26;
         const p1Op = clamp((clamped - 0.56) / 0.42, 0, 1);
         const p1Y = (1 - p1Op) * 26;
+        const p0PeekY = (1 - p0Op) * 54;
+        const p1PeekY = (1 - p1Op) * 54;
+
         setCssVarIfChanged(el, '--p0-op', p0Op.toFixed(3));
         setCssVarIfChanged(el, '--p0-y', `${p0Y.toFixed(1)}px`);
+        setCssVarIfChanged(el, '--p0-peek-y', `${p0PeekY.toFixed(1)}px`);
         setCssVarIfChanged(el, '--p1-op', p1Op.toFixed(3));
         setCssVarIfChanged(el, '--p1-y', `${p1Y.toFixed(1)}px`);
+        setCssVarIfChanged(el, '--p1-peek-y', `${p1PeekY.toFixed(1)}px`);
 
         const showSecond = clamped >= 0.5;
-        if (g.panel0) {
-          g.panel0.style.pointerEvents = showSecond ? 'none' : 'auto';
-          g.panel0.setAttribute('aria-hidden', String(showSecond));
-          if (showSecond) g.panel0.setAttribute('inert', '');
-          else g.panel0.removeAttribute('inert');
+        toggleMorphSlotA11y(g.panel0, !showSecond);
+        toggleMorphSlotA11y(g.panel1, showSecond);
+        if (g.stageStickers0) {
+          g.stageStickers0.setAttribute('aria-hidden', String(showSecond));
+          if (showSecond) g.stageStickers0.setAttribute('inert', '');
+          else g.stageStickers0.removeAttribute('inert');
         }
-        if (g.panel1) {
-          g.panel1.style.pointerEvents = showSecond ? 'auto' : 'none';
-          g.panel1.setAttribute('aria-hidden', String(!showSecond));
-          if (showSecond) g.panel1.removeAttribute('inert');
-          else g.panel1.setAttribute('inert', '');
+        if (g.stageStickers1) {
+          g.stageStickers1.setAttribute('aria-hidden', String(!showSecond));
+          if (showSecond) g.stageStickers1.removeAttribute('inert');
+          else g.stageStickers1.setAttribute('inert', '');
         }
+      }
+
+      function buildDiagPanelInner(m, stageIdx, slotNum) {
+        const hasMedia = hasDiagMediaBlock(m);
+        const cls = `diag-story-panel diag-story-panel-${slotNum}${hasMedia ? ' has-diag-media' : ''}`;
+        const ariaHidden = slotNum === 1 ? ' aria-hidden="true" inert' : ' aria-hidden="false"';
+        return `
+          <div class="${cls}"${ariaHidden}>
+            <span class="diag-stage-label">${escapeHtml(m.label)}</span>
+            <h2 class="diag-title">${escapeHtml(m.title)}</h2>
+            <p class="diag-desc">${escapeHtml(m.description)}</p>
+            ${m.quote ? `<p class="diag-quote">${escapeHtml(m.quote)}</p>` : ''}
+            ${renderOptionalAudio(m, true)}
+            ${renderDiagMediaHtml(m, stageIdx)}
+          </div>
+        `;
       }
 
       function renderDiagonalMorphGroup(m0, idx0, m1, idx1, groupIdx) {
@@ -1267,6 +1427,49 @@
           ? `<img class="diag-morph-front" src="${escapeHtml(m0.characterImage)}" alt="${escapeHtml(m0.title)}" loading="eager" decoding="async" />`
           : `<img class="diag-morph-front is-pair-0" src="${escapeHtml(m0.characterImage)}" alt="${escapeHtml(m0.title)}" loading="eager" decoding="async" />
              <img class="diag-morph-front is-pair-1" src="${escapeHtml(m1.characterImage)}" alt="${escapeHtml(m1.title)}" loading="eager" decoding="async" />`;
+
+        // Panel nào có ảnh chính/sticker sẽ được tách ra hộp neo từ trên xuống dưới timeline
+        // để KHÔNG làm lệch vị trí căn giữa dọc của Chặng 01!
+        const m0HasMedia = hasDiagMediaBlock(m0);
+        const m1HasMedia = hasDiagMediaBlock(m1);
+
+        const centeredPanels = [];
+        const topPanels = [];
+        if (m0HasMedia) {
+          topPanels.push(`
+            <div class="diag-story-box-top diag-story-box-slot-0">
+              <div class="diag-story-box-top-entry">
+                <div class="diag-story-box-top-pos">${buildDiagPanelInner(m0, idx0, 0)}</div>
+              </div>
+            </div>
+          `);
+        } else {
+          centeredPanels.push(buildDiagPanelInner(m0, idx0, 0));
+        }
+        if (m1HasMedia) {
+          topPanels.push(`
+            <div class="diag-story-box-top diag-story-box-slot-1">
+              <div class="diag-story-box-top-entry">
+                <div class="diag-story-box-top-pos">${buildDiagPanelInner(m1, idx1, 1)}</div>
+              </div>
+            </div>
+          `);
+        } else {
+          centeredPanels.push(buildDiagPanelInner(m1, idx1, 1));
+        }
+
+        const centeredBoxHtml = centeredPanels.length
+          ? `
+            <div class="diag-story-box diag-morph-story-box">
+              <div class="diag-morph-story-entry">
+                <div class="diag-morph-story-pos">${centeredPanels.join('')}</div>
+              </div>
+            </div>
+          `
+          : '';
+
+        const stageStickers0Html = renderDiagStageStickersHtml(m0, idx0, 'is-slot-0', true);
+        const stageStickers1Html = renderDiagStageStickersHtml(m1, idx1, 'is-slot-1', true);
 
         return `
           <div class="diag-morph-group" data-morph-group="${groupIdx}" data-stage-a="${idx0}" data-stage-b="${idx1}">
@@ -1295,26 +1498,10 @@
                 <div class="diag-morph-front-wrap">
                   ${frontImgsHtml}
                 </div>
-                <div class="diag-story-box diag-morph-story-box">
-                  <div class="diag-morph-story-entry">
-                    <div class="diag-morph-story-pos">
-                      <div class="diag-story-panel diag-story-panel-0" aria-hidden="false">
-                        <span class="diag-stage-label">${escapeHtml(m0.label)}</span>
-                        <h2 class="diag-title">${escapeHtml(m0.title)}</h2>
-                        <p class="diag-desc">${escapeHtml(m0.description)}</p>
-                        ${m0.quote ? `<p class="diag-quote">${escapeHtml(m0.quote)}</p>` : ''}
-                        ${renderOptionalAudio(m0, true)}
-                      </div>
-                      <div class="diag-story-panel diag-story-panel-1" aria-hidden="true" inert>
-                        <span class="diag-stage-label">${escapeHtml(m1.label)}</span>
-                        <h2 class="diag-title">${escapeHtml(m1.title)}</h2>
-                        <p class="diag-desc">${escapeHtml(m1.description)}</p>
-                        ${m1.quote ? `<p class="diag-quote">${escapeHtml(m1.quote)}</p>` : ''}
-                        ${renderOptionalAudio(m1, true)}
-                      </div>
-                    </div>
-                  </div>
-                </div>
+                ${stageStickers0Html}
+                ${stageStickers1Html}
+                ${centeredBoxHtml}
+                ${topPanels.join('')}
               </div>
             </div>
           </div>
@@ -1429,7 +1616,7 @@
               }
             }
           } catch (_err) {
-            // Chạy bản 1 file Preview không có credits.txt ngoài => rơi về #story-credits
+            // Rơi về #story-credits khi chạy preview 1 file
           }
         }
         const inlineEl = document.getElementById('story-credits');
@@ -1654,12 +1841,14 @@
           if (m.diagBg) dVars.push(`--diag-bg:${String(m.diagBg)}`);
           if (m.diagWedgeBg) dVars.push(`--diag-wedge-bg:${String(m.diagWedgeBg)}`);
           const sStyle = dVars.length ? ` style="${escapeHtml(dVars.join(';'))}"` : '';
+          const hasMedia = hasDiagMediaBlock(m);
           return `
-            <section id="node-${escapeHtml(m.id)}" class="journey-screen screen-diagonal-split" data-screen-type="milestone" data-stage-idx="${idx}" data-hero-mode="true"${sStyle}>
+            <section id="node-${escapeHtml(m.id)}" class="journey-screen screen-diagonal-split${hasMedia ? ' has-diag-media' : ''}" data-screen-type="milestone" data-stage-idx="${idx}" data-hero-mode="true"${sStyle}>
               <img class="diag-char-back" src="${escapeHtml(m.characterImage)}" alt="" aria-hidden="true" loading="eager" decoding="async" />
               <div class="diag-pink-wedge" aria-hidden="true"></div>
               <div class="diag-slash-line" aria-hidden="true"></div>
               <img class="diag-char-front" src="${escapeHtml(m.characterImage)}" alt="${escapeHtml(m.title)}" loading="eager" decoding="async"${charStyle} />
+              ${renderDiagStageStickersHtml(m, idx, 'is-solo', false)}
               <div class="diag-story-box">
                 <div class="diag-story-inner">
                   <span class="diag-stage-label">${escapeHtml(m.label)}</span>
@@ -1667,6 +1856,7 @@
                   <p class="diag-desc">${escapeHtml(m.description)}</p>
                   ${m.quote ? `<p class="diag-quote">${escapeHtml(m.quote)}</p>` : ''}
                   ${renderOptionalAudio(m, true)}
+                  ${renderDiagMediaHtml(m, idx)}
                 </div>
               </div>
             </section>
@@ -1726,7 +1916,10 @@
         const items = Array.isArray(m.photos) ? m.photos.filter((item) => item && item.src) : [];
         const animClass = m.animation || 'anim-zoom-pop';
         const countAttr = items.length >= 4 ? 'many' : String(items.length);
-        const layoutClass = items.length === 0 ? 'collage-layout is-single-col' : 'collage-layout';
+        const isReversed = m.reverse === true || m.mediaPosition === 'left';
+        const layoutClass = items.length === 0
+          ? 'collage-layout is-single-col'
+          : `collage-layout${isReversed ? ' is-reversed' : ''}`;
         let photoOrder = 0;
 
         const mediaHtml = items
@@ -1794,6 +1987,8 @@
             anchors: Array.from(groupEl.querySelectorAll('.diag-morph-anchor')),
             panel0: groupEl.querySelector('.diag-story-panel-0'),
             panel1: groupEl.querySelector('.diag-story-panel-1'),
+            stageStickers0: groupEl.querySelector('.diag-stage-stickers.is-slot-0'),
+            stageStickers1: groupEl.querySelector('.diag-stage-stickers.is-slot-1'),
             m0: milestones[idxA] || null,
             m1: milestones[idxB] || null,
             lastT: -1
@@ -1930,7 +2125,6 @@
           updateTrackFillSmooth(cRect.top, milestoneTops);
         }
 
-        // Cập nhật Morph Chặng 01 → Chặng 02 dựa trên tọa độ 2 anchor
         if (morphGroups.length) {
           morphGroups.forEach((g) => {
             if (g.anchors.length < 2) return;
@@ -2140,7 +2334,6 @@
           window.addEventListener('blur', ffOff);
         }
 
-        // Khóa cứng wheel/touch/middle-click khi còn ở Welcome hoặc đang chặn màn hình
         container.addEventListener(
           'wheel',
           (e) => {
@@ -2195,7 +2388,6 @@
               const visibleRatio = entry.intersectionRatio;
               const visibleViewportFrac = entry.intersectionRect ? entry.intersectionRect.height / vh : 0;
               ratios.set(entry.target, Math.max(visibleRatio, visibleViewportFrac));
-              // Chỉ cập nhật ratios trong lúc chạy hiệu ứng mở màn, tránh observer bật sớm is-active phá nhịp reveal
               if (isNetflixIntroPlaying) return;
               const isMorphAnchor = entry.target.classList.contains('diag-morph-anchor');
               if (visibleRatio >= 0.32 || visibleViewportFrac >= 0.42 || (isMorphAnchor && entry.isIntersecting)) {
@@ -2324,6 +2516,15 @@
         });
 
         dynamicMount.addEventListener('click', (e) => {
+          const diagBtn = e.target.closest('.diag-media-lightbox-btn');
+          if (diagBtn) {
+            openLightboxWithItems(
+              getDiagPhotosForStage(Number(diagBtn.dataset.diagStageIdx)),
+              Number(diagBtn.dataset.diagPhotoIdx),
+              diagBtn
+            );
+            return;
+          }
           const btn = e.target.closest('.collage-photo-item');
           if (!btn) return;
           openLightboxWithItems(getPhotosForStage(Number(btn.dataset.stageIdx)), Number(btn.dataset.photoIdx), btn);

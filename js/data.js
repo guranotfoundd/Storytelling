@@ -73,31 +73,78 @@
         `);
       }
 
-      function makeSceneSvg(colorA, colorB, hillColor, label) {
-        const labelEl = label
-          ? `<text x="800" y="455" text-anchor="middle" font-family="system-ui, sans-serif" font-weight="800" font-size="32" fill="#831843" opacity="0.22" letter-spacing="8">${escapeXml(label)}</text>`
-          : '';
+      // Ảnh chính mẫu cho Chặng 02 (thay bằng './images/chuong-02/fact.png')
+      function makeDiagFactSvg() {
         return svgToUri(`
-          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" width="1600" height="900">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400" width="640" height="400">
             <defs>
-              <linearGradient id="sky" x1="0" y1="0" x2="1" y2="1">
-                <stop offset="0%" stop-color="${escapeXml(colorA)}"/>
-                <stop offset="100%" stop-color="${escapeXml(colorB)}"/>
+              <linearGradient id="dfBg" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stop-color="#fff1f5"/>
+                <stop offset="55%" stop-color="#fce7f3"/>
+                <stop offset="100%" stop-color="#f5d0fe"/>
               </linearGradient>
-              <radialGradient id="glow" cx="50%" cy="42%" r="55%">
-                <stop offset="0%" stop-color="#ffffff" stop-opacity="0.78"/>
-                <stop offset="100%" stop-color="${escapeXml(hillColor)}" stop-opacity="0"/>
-              </radialGradient>
             </defs>
-            <rect width="1600" height="900" fill="url(#sky)"/>
-            <circle cx="800" cy="380" r="420" fill="url(#glow)"/>
-            <path d="M0 680 Q400 560 820 660 T1600 610 L1600 900 L0 900 Z" fill="${escapeXml(hillColor)}" opacity="0.28"/>
-            <path d="M0 740 Q520 650 1040 750 T1600 700 L1600 900 L0 900 Z" fill="#831843" opacity="0.24"/>
-            <g fill="#ffffff" opacity="0.58">
-              <circle cx="260" cy="210" r="6"/><circle cx="440" cy="140" r="9"/><circle cx="1180" cy="190" r="7"/>
-              <circle cx="1340" cy="310" r="10"/><circle cx="310" cy="430" r="5"/><circle cx="1060" cy="390" r="6"/>
+            <rect width="640" height="400" fill="url(#dfBg)"/>
+            <g fill="#f9a8d4" opacity="0.28">
+              <circle cx="84" cy="76" r="46"/><circle cx="566" cy="318" r="64"/><circle cx="540" cy="72" r="24"/>
             </g>
-            ${labelEl}
+            <rect x="40" y="42" width="230" height="62" rx="14" fill="#3b1d2e" opacity="0.9" transform="rotate(-6 155 73)"/>
+            <rect x="355" y="50" width="240" height="58" rx="14" fill="#3b1d2e" opacity="0.88" transform="rotate(5 475 79)"/>
+            <rect x="52" y="218" width="215" height="56" rx="14" fill="#3b1d2e" opacity="0.84" transform="rotate(4 160 246)"/>
+            <rect x="372" y="210" width="220" height="56" rx="14" fill="#3b1d2e" opacity="0.86" transform="rotate(-5 482 238)"/>
+            <circle cx="320" cy="186" r="78" fill="#ffffff" stroke="#f472b6" stroke-width="5"/>
+            <text x="320" y="208" text-anchor="middle" font-size="72">📸</text>
+            <rect x="190" y="294" width="260" height="46" rx="23" fill="#be185d"/>
+            <text x="320" y="324" text-anchor="middle" font-family="system-ui, sans-serif" font-weight="800" font-size="22" fill="#ffffff" letter-spacing="1.5">ẢNH FACT #02</text>
+            <text x="320" y="372" text-anchor="middle" font-family="system-ui, sans-serif" font-weight="600" font-size="16" fill="#831843" opacity="0.8">./images/chuong-02/fact.png</text>
+          </svg>
+        `);
+      }
+
+      // Sticker SVG mẫu (thay bằng file PNG/WebP/GIF nền trong suốt trong ./images/chuong-02/)
+      function makeStickerSvg(kind) {
+        if (kind === 'haha') {
+          return svgToUri(`
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 180" width="180" height="180">
+              <circle cx="90" cy="96" r="66" fill="#ffffff"/>
+              <circle cx="90" cy="96" r="56" fill="#fbcfe8" stroke="#ec4899" stroke-width="4"/>
+              <text x="90" y="114" text-anchor="middle" font-size="58">😆</text>
+              <rect x="26" y="12" width="128" height="36" rx="18" fill="#ffffff" stroke="#db2777" stroke-width="3.5"/>
+              <text x="90" y="37" text-anchor="middle" font-family="system-ui, sans-serif" font-weight="900" font-size="21" fill="#be185d" letter-spacing="1">HAHA!</text>
+            </svg>
+          `);
+        }
+        if (kind === 'angry') {
+          return svgToUri(`
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 180" width="180" height="180">
+              <circle cx="90" cy="96" r="66" fill="#ffffff"/>
+              <circle cx="90" cy="96" r="56" fill="#ffe4e6" stroke="#fb7185" stroke-width="4"/>
+              <text x="90" y="115" text-anchor="middle" font-size="58">😤</text>
+              <g stroke="#e11d48" stroke-width="5" stroke-linecap="round">
+                <path d="M40 38 Q56 46 50 62"/>
+                <path d="M68 30 Q58 46 72 56"/>
+              </g>
+            </svg>
+          `);
+        }
+        // Chibi lấp ló góc dưới trái
+        return svgToUri(`
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 260 220" width="260" height="220">
+            <path d="M48 220 C48 165, 212 165, 212 220 Z" fill="#ffffff" stroke="#f9a8d4" stroke-width="6"/>
+            <path d="M56 122 L38 42 L106 78 Z" fill="#fbcfe8" stroke="#ffffff" stroke-width="6" stroke-linejoin="round"/>
+            <path d="M204 122 L222 42 L154 78 Z" fill="#fbcfe8" stroke="#ffffff" stroke-width="6" stroke-linejoin="round"/>
+            <ellipse cx="130" cy="128" rx="82" ry="74" fill="#ffe4ef" stroke="#ffffff" stroke-width="7"/>
+            <path d="M56 126 C62 66, 198 66, 204 126 C182 96, 152 94, 130 120 C108 94, 78 96, 56 126 Z" fill="#f9a8d4"/>
+            <ellipse cx="130" cy="138" rx="64" ry="52" fill="#fff2ea"/>
+            <path d="M92 138 Q104 126 116 138" fill="none" stroke="#831843" stroke-width="5.5" stroke-linecap="round"/>
+            <path d="M144 138 Q156 126 168 138" fill="none" stroke="#831843" stroke-width="5.5" stroke-linecap="round"/>
+            <ellipse cx="86" cy="154" rx="12" ry="7" fill="#f472b6" opacity="0.5"/>
+            <ellipse cx="174" cy="154" rx="12" ry="7" fill="#f472b6" opacity="0.5"/>
+            <path d="M118 158 Q130 172 142 158" fill="none" stroke="#be185d" stroke-width="4.5" stroke-linecap="round"/>
+            <polygon points="82,72 98,64 95,84 78,86" fill="#7dd3fc" stroke="#ffffff" stroke-width="2.5"/>
+            <polygon points="178,72 162,64 165,84 182,86" fill="#7dd3fc" stroke="#ffffff" stroke-width="2.5"/>
+            <circle cx="44" cy="176" r="16" fill="#fff2ea" stroke="#f9a8d4" stroke-width="4"/>
+            <path d="M26 164 L16 126 L44 148 Z" fill="#e2e8f0" stroke="#94a3b8" stroke-width="3" stroke-linejoin="round"/>
           </svg>
         `);
       }
@@ -230,53 +277,6 @@
         </svg>
       `);
 
-      function makeTriptychPanelSvg(panelIdx, label) {
-        const xOffset = panelIdx * 1600;
-        return svgToUri(`
-          <svg xmlns="http://www.w3.org/2000/svg" viewBox="${xOffset} 0 1600 900" width="1600" height="900" preserveAspectRatio="xMidYMid slice">
-            <defs>
-              <linearGradient id="sky3" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="4800" y2="900">
-                <stop offset="0%" stop-color="#c4b5fd"/>
-                <stop offset="32%" stop-color="#fbcfe8"/>
-                <stop offset="52%" stop-color="#ffe4f0"/>
-                <stop offset="76%" stop-color="#f9a8d4"/>
-                <stop offset="100%" stop-color="#fda4af"/>
-              </linearGradient>
-            </defs>
-            <rect x="0" y="0" width="4800" height="900" fill="url(#sky3)"/>
-            <circle cx="2400" cy="340" r="140" fill="#ffffff" opacity="0.72"/>
-            <path d="M0 610 Q500 470 1000 570 T2000 550 T3000 560 T4000 530 T4800 600 L4800 900 L0 900 Z" fill="#ec4899" opacity="0.28"/>
-            <path d="M0 700 Q480 610 960 690 T1920 660 T2880 700 T3840 650 T4800 690 L4800 900 L0 900 Z" fill="#be185d" opacity="0.28"/>
-            <text x="800" y="470" text-anchor="middle" font-size="96">🌙</text>
-            <text x="2400" y="425" text-anchor="middle" font-size="110">🎂</text>
-            <text x="4000" y="470" text-anchor="middle" font-size="96">🌸</text>
-            <text x="${xOffset + 800}" y="560" text-anchor="middle" font-family="system-ui, sans-serif" font-weight="800" font-size="30" fill="#831843" opacity="0.48" letter-spacing="8">${escapeXml(label)}</text>
-          </svg>
-        `);
-      }
-
-      function makePanoramaSvg(label) {
-        return svgToUri(`
-          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2520 1080" width="2520" height="1080">
-            <defs>
-              <linearGradient id="pSky" x1="0" y1="0" x2="1" y2="1">
-                <stop offset="0%" stop-color="#c4b5fd"/>
-                <stop offset="48%" stop-color="#fbcfe8"/>
-                <stop offset="100%" stop-color="#fda4af"/>
-              </linearGradient>
-            </defs>
-            <rect width="2520" height="1080" fill="url(#pSky)"/>
-            <circle cx="1260" cy="400" r="240" fill="#ffffff" opacity="0.62"/>
-            <path d="M0 720 Q420 560 840 690 T1680 650 T2520 710 L2520 1080 L0 1080 Z" fill="#ec4899" opacity="0.28"/>
-            <path d="M0 840 Q600 720 1260 830 T2520 780 L2520 1080 L0 1080 Z" fill="#831843" opacity="0.28"/>
-            <text x="420" y="520" text-anchor="middle" font-size="96">🌙</text>
-            <text x="1260" y="450" text-anchor="middle" font-size="120">🎂</text>
-            <text x="2100" y="520" text-anchor="middle" font-size="96">🌸</text>
-            <text x="1260" y="610" text-anchor="middle" font-family="system-ui, sans-serif" font-weight="800" font-size="38" fill="#831843" opacity="0.45" letter-spacing="10">${escapeXml(label)}</text>
-          </svg>
-        `);
-      }
-
       // Cấu hình nhạc nền BGM (để src: '' chạy hộp nhạc Web Audio mặc định)
       window.JOURNEY_BGM_CONFIG = {
         src: '',
@@ -289,70 +289,45 @@
       // >>> CHỖ CHỈNH MÀN HÌNH WELCOME 5 MẢNH, X/Y, KHE HỞ & NETFLIX INTRO <<<
       // =====================================================================
       window.JOURNEY_WELCOME_CONFIG = {
-        // Bật/tắt chia ô dọc (tối đa 8 mảnh)
         splitPanels: true,
-        splitCount: 5,                     // Số mảnh (1 đến 8)
-        splitWeights: [1, 1, 1, 1, 1],     // Tỉ lệ độ rộng từng mảnh (khác splitCount sẽ tự chia đều)
-
-        // Độ dày từng khe hở giữa các mảnh (px): [khe 1-2, khe 2-3, khe 3-4, khe 4-5]
-        splitGap: 8,                       // Giá trị mặc định nếu không khai báo splitGaps
+        splitCount: 5,
+        splitWeights: [1, 1, 1, 1, 1],
+        splitGap: 8,
         splitGaps: [8, 14, 14, 8],
-
-        // Dịch chuyển tọa độ X, Y riêng cho từng mảnh (px) — từ mảnh 1 đến mảnh 5
-        // x âm = sang trái, x dương = sang phải | y âm = lên trên, y dương = xuống dưới
         splitOffsets: [
-          { x: 0, y: -12 },                // Mảnh 1
-          { x: 0, y: 14 },                 // Mảnh 2
-          { x: 0, y: -4 },                 // Mảnh 3 (giữa)
-          { x: 0, y: 12 },                 // Mảnh 4
-          { x: 0, y: -10 }                 // Mảnh 5
+          { x: 0, y: -12 },
+          { x: 0, y: 14 },
+          { x: 0, y: -4 },
+          { x: 0, y: 12 },
+          { x: 0, y: -10 }
         ],
-        // 'strip': cả khung và ảnh dịch theo X/Y | 'window': chỉ khung dịch, nét ảnh vẫn khớp thẳng
         splitOffsetMode: 'strip',
-
-        splitRadius: 18,                   // Bo góc từng mảnh (px)
-        splitPadY: 18,                     // Khoảng hở trên/dưới để lộ bo góc (px)
-        splitGapColor: '#1f0915',          // Màu nền khe hở ('#1f0915' hoặc '#fff6fa')
-
-        // Khóa cứng màn hình Welcome (một chiều: bấm Bắt đầu xong không thể cuộn ngược lại)
+        splitRadius: 18,
+        splitPadY: 18,
+        splitGapColor: '#1f0915',
         lockWelcomeScroll: true,
         lockWelcomeOneWay: true,
-
-        // Bật hiệu ứng chuyển cảnh Netflix trên nền 5 mảnh (không tiếng, không chữ)
         enableNetflixIntro: true,
-
-        // Ảnh nền mặc định (thay bằng './images/welcome/bg.jpg' khi có ảnh thật)
         images: [
           { src: makeWelcomeSplitSvg(), name: 'welcome.svg', caption: wText.defaultCaption || 'Ảnh mở đầu hành trình' }
         ]
-
-        // MẪU TEST 3 ẢNH LEFT - CENTER - RIGHT:
-        // images: [
-        //   { src: makeTriptychPanelSvg(0, 'PANEL LEFT'), name: 'welcome_left.svg', caption: 'Mảnh bên trái' },
-        //   { src: makeTriptychPanelSvg(1, 'PANEL CENTER'), name: 'welcome_center.svg', caption: 'Mảnh trung tâm' },
-        //   { src: makeTriptychPanelSvg(2, 'PANEL RIGHT'), name: 'welcome_right.svg', caption: 'Mảnh bên phải' }
-        // ]
-
-        // MẪU TEST PANORAMA 21:9:
-        // images: [
-        //   { src: makePanoramaSvg('PANORAMA 21:9'), name: 'welcome_21x9.svg', caption: 'Ảnh toàn cảnh 21:9' }
-        // ]
       };
 
       // Cấu hình màn hình kết (3 giai đoạn: Cảm ơn → Credit → 2 nút + ảnh nền)
       window.JOURNEY_FINALE_CONFIG = {
-        introDurationMs: 3600,             // Thời gian hiện "Cảm Ơn Vì Đã Đồng Hành" (3000–4000ms)
-        creditsFile: './credits.txt',      // Đường dẫn file credit riêng (mặc định nằm cùng cấp index.html)
-        creditsAlign: 'center',            // Layout mặc định: 'center' | 'left' | 'right'
-        creditsDurationSec: 22,            // Thời gian chạy hết credit (giây)
-        fastForwardRate: 3,                // Tốc độ tua nhanh khi giữ chuột/chạm
-        backgroundImage: '',               // Ảnh nền cuối trang, vd: './images/finale/bg.webp' (để trống = nền pastel)
-        backgroundOverlayOpacity: 0.36     // Độ tối lớp phủ trên ảnh nền để nổi chữ & nút (0 → 0.8)
+        introDurationMs: 5000,
+        creditsFile: './credits.txt',
+        creditsAlign: 'center',
+        creditsDurationSec: 22,
+        fastForwardRate: 3,
+        backgroundImage: '',
+        backgroundOverlayOpacity: 0.36
       };
 
       // =====================================================================
       // DANH SÁCH 9 CHẶNG HÀNH TRÌNH (m1 → m9)
-      // Hai chặng diagonal-split đứng liền nhau (m1 & m2) sẽ tự gộp thành 1 sân khấu Morph
+      // - Chặng 02: hỗ trợ sideImage (ảnh chính dưới quote) + stickers (anchor: 'media' | 'stage')
+      // - Chặng 05 & 08: collage 3 ảnh như Chặng 03, mediaPosition: 'left' (ảnh trái, tiêu đề phải)
       // =====================================================================
       window.JOURNEY_MILESTONES = [
         (function () {
@@ -362,18 +337,15 @@
             stageNumber: '01',
             folder: window.JOURNEY_IMAGE_FOLDERS.m1,
             layout: 'diagonal-split',
-            // morphWithNext: true (mặc định) — gộp sân khấu biến hình liên tục với m2
             morphWithNext: true,
             label: t.label,
             title: t.title,
             description: t.description,
             quote: t.quote,
-            // Ảnh thật: chép vào './images/chuong-01/nhan-vat.png' (nền trong suốt)
             characterImage: CHAR_STAGE_01,
             characterScale: 1,
             characterOffsetX: '0px',
             characterOffsetY: '0%',
-            // Tọa độ đường cắt chéo khớp tia cắt mở màn Netflix (58% → 44%)
             diagTopX: 58,
             diagBotX: 44,
             diagBackScale: 1.06,
@@ -398,12 +370,10 @@
             title: t.title,
             description: t.description,
             quote: t.quote,
-            // Giữ nguyên nhân vật từ Chặng 01, phóng to & đổi vị trí + màu sắc
             characterImage: CHAR_STAGE_01,
             characterScale: 1.28,
             characterOffsetX: '16px',
             characterOffsetY: '11%',
-            // Đường cắt xoay từ '/' (58→44) sang '\' (48→60), trượt bóng mờ & dịch khối chữ
             diagTopX: 48,
             diagBotX: 60,
             diagBackScale: 1.22,
@@ -411,10 +381,54 @@
             diagBackOffsetY: '4%',
             diagBackOpacity: 0.26,
             diagBackHue: -26,
-            diagStoryOffsetX: '12px',
-            diagStoryOffsetY: '-14px',
+            diagStoryOffsetX: '0px',
+            diagStoryOffsetY: '0px',
             diagBg: 'radial-gradient(circle at 76% 40%, rgba(255, 255, 255, 0.9) 0%, rgba(245, 208, 254, 0.72) 45%, #fbcfe8 100%)',
-            diagWedgeBg: 'linear-gradient(145deg, #4c1d95 0%, #9d174d 48%, #e879f9 100%)'
+            diagWedgeBg: 'linear-gradient(145deg, #4c1d95 0%, #9d174d 48%, #e879f9 100%)',
+
+            // ẢNH CHÍNH DƯỚI QUOTE (thay src thành './images/chuong-02/fact.png', bấm vào để phóng to Lightbox)
+            sideImage: {
+              src: makeDiagFactSvg(),
+              caption: t.sideImageCaption || 'Ảnh chính Chặng 02',
+              frame: 'white',                     // 'white' (khung trắng bo góc) | 'none'
+              width: 'clamp(200px, 23vw, 320px)',
+              maxHeight: 'clamp(118px, 24vh, 224px)',
+              rotate: 0,                          // độ nghiêng (deg), vd: -2
+              clickable: true
+            },
+
+            // CÁC STICKER ĐÁNG YÊU (thay bằng file PNG/WebP nền trong suốt trong ./images/chuong-02/)
+            // - anchor: 'media' => bám quanh ảnh chính bên trên
+            // - anchor: 'stage' => bám cạnh màn hình/mảng chéo (vd: chibi lấp ló góc dưới trái)
+            stickers: [
+              {
+                src: makeStickerSvg('haha'),      // './images/chuong-02/sticker-haha.png'
+                caption: 'Sticker Haha',
+                anchor: 'media',
+                left: 'calc(100% + 12px)',
+                top: '-18px',
+                width: 'clamp(62px, 6.8vw, 96px)',
+                rotate: 10
+              },
+              {
+                src: makeStickerSvg('angry'),     // './images/chuong-02/sticker-angry.png'
+                caption: 'Sticker Dỗi',
+                anchor: 'media',
+                left: 'calc(100% + 28px)',
+                bottom: '-14px',
+                width: 'clamp(66px, 7.2vw, 102px)',
+                rotate: -12
+              },
+              {
+                src: makeStickerSvg('peek'),      // './images/chuong-02/sticker-peek.png'
+                caption: 'Sticker Lấp Ló',
+                anchor: 'stage',
+                left: 'clamp(22px, 5vw, 84px)',
+                bottom: '-6px',
+                width: 'clamp(110px, 13.5vw, 184px)',
+                rotate: 0
+              }
+            ]
           };
         })(),
         (function () {
@@ -450,10 +464,6 @@
             title: t.title,
             description: t.description,
             quote: t.quote,
-            // Mở comment để thêm âm thanh / video thật:
-            // audio: './sounds/stage04.mp3',
-            // audioLabel: t.audioLabel || 'Voice hậu trường',
-            // video: './videos/stage04.mp4',
             photos: [
               { src: makeCardSvg('#fdf2f8', '#f9a8d4', '🎧', 'Hậu trường vui nhộn'), caption: caps[0] || 'Hậu trường vui nhộn' },
               { src: makeCardSvg('#ffe4e6', '#fb7185', '🌙', 'Đêm chạy deadline'), caption: caps[1] || 'Đêm chạy deadline' }
@@ -462,17 +472,23 @@
         })(),
         (function () {
           const t = chText('m5', { label: 'Chặng 05', title: 'Cột Mốc Bứt Phá' });
+          const caps = Array.isArray(t.captions) ? t.captions : [];
           return {
             id: 'm5',
             stageNumber: '05',
             folder: window.JOURNEY_IMAGE_FOLDERS.m5,
-            layout: 'hero-cinema',
+            layout: 'collage',
+            mediaPosition: 'left',                // <-- ảnh bên trái, tiêu đề bên phải
+            animation: 'anim-slide-left',
             label: t.label,
             title: t.title,
             description: t.description,
             quote: t.quote,
-            // Để label SVG rỗng ('') để không có chữ watermark trùng sau tiêu đề
-            backgroundImage: makeSceneSvg('#fbcfe8', '#be185d', '#831843', '')
+            photos: [
+              { src: makeCardSvg('#fce7f3', '#f472b6', '🎬', 'Khoảnh khắc #1'), caption: caps[0] || 'Khoảnh khắc #1' },
+              { src: makeCardSvg('#ffe4f0', '#ec4899', '✨', 'Khoảnh khắc #2'), caption: caps[1] || 'Khoảnh khắc #2' },
+              { src: makeCardSvg('#f5d0fe', '#e879f9', '💫', 'Khoảnh khắc #3'), caption: caps[2] || 'Khoảnh khắc #3' }
+            ]
           };
         })(),
         (function () {
@@ -516,16 +532,23 @@
         })(),
         (function () {
           const t = chText('m8', { label: 'Chặng 08', title: 'Khoảnh Khắc Tỏa Sáng' });
+          const caps = Array.isArray(t.captions) ? t.captions : [];
           return {
             id: 'm8',
             stageNumber: '08',
             folder: window.JOURNEY_IMAGE_FOLDERS.m8,
-            layout: 'hero',
+            layout: 'collage',
+            mediaPosition: 'left',                // <-- ảnh bên trái, tiêu đề bên phải
+            animation: 'anim-flip-rise',
             label: t.label,
             title: t.title,
             description: t.description,
             quote: t.quote,
-            backgroundImage: makeSceneSvg('#ffe4e6', '#ec4899', '#9d174d', 'STAGE 08 • FULLSCREEN ARTWORK')
+            photos: [
+              { src: makeCardSvg('#ffe4e6', '#fb7185', '🌟', 'Khoảnh khắc #1'), caption: caps[0] || 'Khoảnh khắc #1' },
+              { src: makeCardSvg('#fdf2f8', '#f472b6', '🏆', 'Khoảnh khắc #2'), caption: caps[1] || 'Khoảnh khắc #2' },
+              { src: makeCardSvg('#fce7f3', '#ec4899', '🎉', 'Khoảnh khắc #3'), caption: caps[2] || 'Khoảnh khắc #3' }
+            ]
           };
         })(),
         (function () {

@@ -632,6 +632,7 @@
       font-weight: 700;
       font-size: 0.98rem;
       color: #ffffff;
+      text-decoration: none;
       background: linear-gradient(135deg, var(--pink-400) 0%, var(--pink-600) 100%);
       border: 1px solid rgba(255, 255, 255, 0.32);
       box-shadow: var(--shadow-glow);
@@ -659,6 +660,7 @@
       font-weight: 700;
       font-size: 0.96rem;
       color: var(--berry-900);
+      text-decoration: none;
       background: rgba(255, 255, 255, 0.92);
       border: 1px solid rgba(219, 39, 119, 0.3);
       box-shadow: 0 12px 28px rgba(80, 7, 36, 0.14);
@@ -1411,6 +1413,31 @@
       z-index: 6;
     }
 
+    /* Khi chặng cắt chéo có thêm ảnh chính + sticker: neo từ trên xuống dưới timeline
+       để không đẩy lệch chữ Chặng 01 và chừa khoảng trống cho chibi lấp ló đáy màn hình */
+    .screen-diagonal-split.has-diag-media .diag-story-box,
+    .diag-story-box-top {
+      position: absolute;
+      left: clamp(28px, 6vw, 92px);
+      top: calc(var(--timeline-h) + clamp(20px, 4.8vh, 48px));
+      transform: none;
+      width: min(46vw, 520px);
+      padding-top: 0;
+      z-index: 6;
+      pointer-events: none;
+    }
+
+    .diag-story-box-top-entry,
+    .diag-stage-stickers-entry {
+      opacity: 1;
+      transition: opacity 0.68s var(--ease-out-expo) 0.22s;
+    }
+
+    .diag-story-box-top-pos {
+      transform: translate3d(var(--s-x, 0px), var(--s-y, 0px), 0);
+      will-change: transform;
+    }
+
     .diag-story-inner {
       opacity: 0;
       transform: translate3d(-32px, 16px, 0);
@@ -1460,6 +1487,146 @@
       max-width: 40ch;
     }
 
+    /* Khối ảnh chính + sticker bám cạnh (anchor: 'media') và chibi lấp ló đáy (anchor: 'stage') */
+    .diag-media-wrap {
+      position: relative;
+      display: inline-block;
+      margin-top: clamp(14px, 2.4vh, 22px);
+      max-width: 100%;
+      overflow: visible;
+      transform-origin: left top;
+    }
+
+    .diag-media-wrap.is-stickers-only {
+      min-width: 220px;
+      min-height: 120px;
+    }
+
+    .diag-side-photo {
+      position: relative;
+      display: block;
+      width: var(--diag-photo-w, clamp(200px, 23vw, 320px));
+      max-width: 100%;
+      padding: 0;
+      border-radius: 16px;
+      overflow: hidden;
+      background: #ffffff;
+      box-shadow: 0 18px 42px rgba(36, 6, 20, 0.36);
+      cursor: zoom-in;
+      pointer-events: auto;
+      transform: rotate(var(--diag-photo-rot, 0deg));
+      transition: transform 0.32s var(--ease-out-expo), box-shadow 0.32s ease;
+    }
+
+    .diag-side-photo.has-frame {
+      border: 3px solid rgba(255, 255, 255, 0.94);
+    }
+
+    .diag-side-photo img {
+      display: block;
+      width: 100%;
+      height: auto;
+      max-height: var(--diag-photo-max-h, clamp(118px, 24vh, 230px));
+      object-fit: cover;
+      transition: transform 0.45s var(--ease-out-expo);
+    }
+
+    @media (hover: hover) {
+      .diag-side-photo:hover {
+        transform: translate3d(0, -4px, 0) scale(1.03) rotate(var(--diag-photo-rot, 0deg));
+        box-shadow: 0 24px 52px rgba(36, 6, 20, 0.48);
+      }
+      .diag-side-photo:hover img {
+        transform: scale(1.04);
+      }
+      .diag-side-photo:hover .photo-hover-caption {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    .diag-sticker {
+      position: absolute;
+      z-index: 2;
+      width: var(--stk-w, 84px);
+      padding: 0;
+      background: transparent;
+      pointer-events: none;
+      --peek-y: 0px;
+      transform: translate3d(0, var(--peek-y, 0px), 0) rotate(var(--stk-rot, 0deg));
+      transition: transform 0.3s var(--ease-out-expo);
+    }
+
+    .diag-sticker.is-clickable {
+      pointer-events: auto;
+      cursor: zoom-in;
+    }
+
+    .diag-sticker img {
+      display: block;
+      width: 100%;
+      height: auto;
+      max-height: var(--stk-max-h, none);
+      object-fit: contain;
+      filter: drop-shadow(0 10px 18px rgba(36, 6, 20, 0.34));
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    .diag-stage-sticker {
+      --stk-max-h: clamp(104px, 24vh, 224px);
+      will-change: transform;
+    }
+
+    @media (hover: hover) {
+      .diag-sticker.is-clickable:hover {
+        transform: translate3d(0, calc(var(--peek-y, 0px) - 5px), 0) scale(1.08) rotate(var(--stk-rot, 0deg));
+      }
+    }
+
+    .diag-stage-stickers {
+      position: absolute;
+      inset: 0;
+      z-index: 5;
+      pointer-events: none;
+      overflow: hidden;
+    }
+
+    .diag-stage-stickers.is-slot-0 {
+      opacity: var(--p0-op, 1);
+    }
+
+    .diag-stage-stickers.is-slot-0 .diag-stage-sticker {
+      --peek-y: var(--p0-peek-y, 0px);
+    }
+
+    .diag-stage-stickers.is-slot-1 {
+      opacity: var(--p1-op, 0);
+    }
+
+    .diag-stage-stickers.is-slot-1 .diag-stage-sticker {
+      --peek-y: var(--p1-peek-y, 54px);
+    }
+
+    /* Chế độ diagonal-split đơn (nếu morphWithNext: false) */
+    .screen-diagonal-split .diag-stage-stickers {
+      opacity: 0;
+      --peek-y: 44px;
+      transition: opacity 0.65s var(--ease-out-expo) 0.28s;
+    }
+
+    .screen-diagonal-split .diag-stage-sticker {
+      transition: transform 0.78s var(--ease-out-expo) 0.26s;
+    }
+
+    .screen-diagonal-split.is-active .diag-stage-stickers {
+      opacity: 1;
+    }
+
+    .screen-diagonal-split.is-active .diag-stage-sticker {
+      --peek-y: 0px;
+    }
+
     .screen-diagonal-split.is-active .diag-pink-wedge {
       opacity: 1;
       transform: translate3d(0, 0, 0);
@@ -1489,7 +1656,8 @@
     .screen-diagonal-split.is-synced-enter:not(.is-active) .diag-char-front,
     .screen-diagonal-split.is-synced-enter:not(.is-active) .diag-char-back,
     .screen-diagonal-split.is-synced-enter:not(.is-active) .diag-story-inner,
-    .screen-diagonal-split.is-synced-enter:not(.is-active) .diag-slash-line {
+    .screen-diagonal-split.is-synced-enter:not(.is-active) .diag-slash-line,
+    .screen-diagonal-split.is-synced-enter:not(.is-active) .diag-stage-stickers {
       opacity: 0;
     }
 
@@ -1541,8 +1709,10 @@
       --aura-s: 0.92;
       --p0-op: 1;
       --p0-y: 0px;
+      --p0-peek-y: 0px;
       --p1-op: 0;
       --p1-y: 26px;
+      --p1-peek-y: 54px;
       position: sticky;
       top: 0;
       width: 100%;
@@ -1789,6 +1959,14 @@
       border-left-color: rgba(233, 213, 255, 0.84);
     }
 
+    .diag-story-panel-1.has-diag-media .diag-title {
+      margin-bottom: 12px;
+    }
+
+    .diag-story-panel-1.has-diag-media .diag-desc {
+      margin-bottom: 12px;
+    }
+
     .diag-morph-stage.is-active .diag-morph-wedge {
       opacity: 1;
       transform: translate3d(0, 0, 0);
@@ -1810,12 +1988,19 @@
       transform: translate3d(0, 0, 0);
     }
 
+    .diag-morph-stage:not(.is-active) .diag-story-box-top-entry,
+    .diag-morph-stage:not(.is-active) .diag-stage-stickers-entry {
+      opacity: 0;
+    }
+
     .diag-morph-stage.is-synced-enter:not(.is-active) .diag-morph-wedge,
     .diag-morph-stage.is-synced-enter:not(.is-active) .diag-morph-slash-glow,
     .diag-morph-stage.is-synced-enter:not(.is-active) .diag-morph-slash,
     .diag-morph-stage.is-synced-enter:not(.is-active) .diag-morph-back-wrap,
     .diag-morph-stage.is-synced-enter:not(.is-active) .diag-morph-front-wrap,
-    .diag-morph-stage.is-synced-enter:not(.is-active) .diag-morph-story-entry {
+    .diag-morph-stage.is-synced-enter:not(.is-active) .diag-morph-story-entry,
+    .diag-morph-stage.is-synced-enter:not(.is-active) .diag-story-box-top-entry,
+    .diag-morph-stage.is-synced-enter:not(.is-active) .diag-stage-stickers-entry {
       opacity: 0;
     }
 
@@ -1906,7 +2091,7 @@
     }
 
     /* =========================================================================
-       11. CHẶNG 05 — RẠP PHIM LETTERBOX (HERO-CINEMA, ĐÃ FIX RÈM DƯỚI)
+       11. RẠP PHIM LETTERBOX (HERO-CINEMA, TÙY CHỌN MỞ RỘNG)
        ========================================================================= */
     .screen-hero-cinema {
       height: 100vh;
@@ -2046,7 +2231,7 @@
     }
 
     /* =========================================================================
-       12. CHẶNG 08 — CLASSIC FULL-SCREEN HERO
+       12. CLASSIC FULL-SCREEN HERO (TÙY CHỌN MỞ RỘNG)
        ========================================================================= */
     .screen-hero-classic {
       height: 100vh;
@@ -2098,7 +2283,8 @@
     }
 
     /* =========================================================================
-       13. CÁC CHẶNG COLLAGE (03, 04, 06, 07, 09) — NỀN CHẤM BI HỒNG PASTEL
+       13. CÁC CHẶNG COLLAGE (03, 04, 05, 06, 07, 08, 09) — NỀN CHẤM BI HỒNG PASTEL
+           Hỗ trợ reverse / mediaPosition: 'left' (ảnh trái, tiêu đề phải)
        ========================================================================= */
     .screen-collage {
       display: flex;
@@ -2116,6 +2302,15 @@
       grid-template-columns: minmax(280px, 0.92fr) minmax(0, 1.38fr);
       gap: clamp(28px, 4.5vw, 64px);
       align-items: center;
+    }
+
+    /* Đảo chiều: hình ảnh bên trái, tiêu đề & nội dung bên phải */
+    .collage-layout.is-reversed {
+      grid-template-columns: minmax(0, 1.38fr) minmax(280px, 0.92fr);
+    }
+
+    .collage-layout.is-reversed .collage-gallery {
+      order: -1;
     }
 
     .collage-layout.is-single-col {
@@ -2554,19 +2749,31 @@
        16. RESPONSIVE (MÀN HÌNH THẤP & TABLET/HẸP)
        ========================================================================= */
     @media (max-width: 1080px) {
-      .collage-layout {
-        grid-template-columns: 1fr;
-        gap: 24px;
-      }
-      .collage-gallery[data-count="3"] {
-        height: min(46vh, 380px);
-      }
       .diag-story-box {
         width: min(50vw, 440px);
+      }
+      .diag-story-box-top,
+      .screen-diagonal-split.has-diag-media .diag-story-box {
+        width: min(52vw, 460px);
       }
       .diag-char-front,
       .diag-morph-front {
         max-width: 44vw;
+      }
+    }
+
+    /* Giữ 2 cột trái/phải cho tất cả màn ngang >= 960px (tránh Chặng 05 & 08 bị xếp chồng dọc ở 960–1080px) */
+    @media (max-width: 900px) {
+      .collage-layout,
+      .collage-layout.is-reversed {
+        grid-template-columns: 1fr;
+        gap: 24px;
+      }
+      .collage-layout.is-reversed .collage-gallery {
+        order: 0;
+      }
+      .collage-gallery[data-count="3"] {
+        height: min(46vh, 380px);
       }
     }
 
@@ -2578,6 +2785,33 @@
       .diag-morph-front {
         height: min(84vh, 560px);
       }
+      .screen-diagonal-split.has-diag-media .diag-story-box,
+      .diag-story-box-top {
+        top: calc(var(--timeline-h) + 16px);
+      }
+      .diag-stage-label {
+        margin-bottom: 8px;
+        padding: 4px 12px;
+      }
+      .diag-story-panel-1.has-diag-media .diag-title,
+      .screen-diagonal-split.has-diag-media .diag-title {
+        font-size: clamp(1.85rem, 3.6vw, 2.5rem);
+        margin-bottom: 8px;
+      }
+      .diag-story-panel-1.has-diag-media .diag-desc,
+      .screen-diagonal-split.has-diag-media .diag-desc {
+        line-height: 1.5;
+        margin-bottom: 8px;
+      }
+      .diag-media-wrap {
+        margin-top: 12px;
+      }
+      .diag-side-photo img {
+        max-height: clamp(104px, 24vh, 148px);
+      }
+      .diag-stage-sticker {
+        --stk-max-h: clamp(92px, 22vh, 136px);
+      }
     }
 
     @media (max-width: 860px) {
@@ -2587,13 +2821,18 @@
       .screen-diagonal-split .diag-slash-line {
         clip-path: polygon(0 calc(64% - 3px), 100% calc(56% - 3px), 100% calc(56% + 3px), 0 calc(64% + 3px));
       }
-      .diag-story-box {
+      .diag-story-box,
+      .diag-story-box-top,
+      .screen-diagonal-split.has-diag-media .diag-story-box {
         top: 84px;
         left: 24px;
         right: 24px;
         width: auto;
         transform: none;
         padding-top: 0;
+      }
+      .diag-stage-stickers {
+        display: none;
       }
       .diag-char-front,
       .diag-morph-front {
