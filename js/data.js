@@ -1,23 +1,13 @@
 // =========================================================================
-// DỮ LIỆU 9 MỐC HÀNH TRÌNH & CẤU HÌNH WELCOME / BGM / DISPLAY / FINALE
-// (js/data.js) - Tự dò ảnh thật 1.<đuôi>, không có thì fallback về SVG
+// DỮ LIỆU 9 MỐC HÀNH TRÌNH & TỰ ĐỘNG DÒ ẢNH (js/data.js)
+// - Quy ước tên file ảnh (chữ thường, không dấu): 1.<đuôi>, 2.<đuôi>, 3.<đuôi>...
+// - Nếu có ảnh thật -> tự động hiển thị ảnh thật (đồng thời cập nhật DOM).
+// - Nếu không có ảnh -> tự động giữ nguyên SVG mặc định (hoặc '' ở Finale).
 // =========================================================================
 (function () {
   const C = window.STORY_CONTENT || {};
   const chMap = C.chapters || {};
   const wText = C.welcome || {};
-
-  // =====================================================================
-  // >>> CẤU HÌNH TỰ DÒ ẢNH THẬT (IF CÓ ẢNH -> HIỆN, KHÔNG CÓ -> SVG) <<<
-  // =====================================================================
-  const AUTO_IMAGE_CONFIG = {
-    enabled: true,
-    // Nên để đuôi chữ thường (Linux / Lighttpd / GitHub Pages phân biệt HOA-thường).
-    // Đưa định dạng bạn hay dùng lên đầu để tải nhanh và giảm bớt request 404 trong F12.
-    extensions: ['jpg', 'png', 'webp', 'jpeg', 'gif'],
-    checkWelcome: true, // tự tìm ./images/welcome/1.<đuôi>
-    checkFinale: true   // tự tìm ./images/finale/1.<đuôi>
-  };
 
   function chText(id, fallback) {
     return Object.assign(
@@ -40,20 +30,264 @@
       .replace(/'/g, '&apos;');
   }
 
-  // Thư mục ảnh riêng cho từng chương (để dễ quản lý khi tải ZIP về)
-  window.JOURNEY_IMAGE_FOLDERS = {
-    welcome: './images/welcome',
-    m1: './images/chuong-01',
-    m2: './images/chuong-02',
-    m3: './images/chuong-03',
-    m4: './images/chuong-04',
-    m5: './images/chuong-05',
-    m6: './images/chuong-06',
-    m7: './images/chuong-07',
-    m8: './images/chuong-08',
-    m9: './images/chuong-09',
-    finale: './images/finale'
+  function isDefaultSvg(src) {
+    return /^data:image\/svg\+xml/i.test(String(src || '').trim());
+  }
+
+  function isVideoItem(item) {
+    if (!item) return false;
+    return item.type === 'video' || /\.(mp4|webm|ogg)(\?.*)?$/i.test(String(item.src || ''));
+  }
+
+  // =========================================================================
+  // 1. CẤU HÌNH TỰ ĐỘNG DÒ ẢNH (CHỈNH TẠI ĐÂY NẾU CẦN)
+  // =========================================================================
+  // Mẹo: nếu bạn chỉ dùng ảnh .jpg và .png, hãy rút gọn extensions còn
+  // ['jpg', 'png'] để giảm các dòng báo 404 vô hại trong Console/Network (F12).
+  window.JOURNEY_AUTO_IMAGE_CONFIG = {
+    enabled: true,                                      // true = tự dò ảnh, false = chỉ dùng SVG mặc định
+    extensions: ['jpg', 'png', 'webp', 'jpeg', 'gif'],  // thứ tự đuôi mở rộng sẽ dò
+    checkWelcome: true,                                 // dò ./images/welcome/1.<đuôi>
+    checkFinale: true,                                  // dò ./images/finale/1.<đuôi>
+    respectCustomSrc: true                              // true = không ghi đè nếu bạn tự điền đường dẫn ảnh riêng
   };
+
+  const autoCfg = window.JOURNEY_AUTO_IMAGE_CONFIG;
+
+  // Thư mục ảnh riêng cho từng màn hình / chặng
+  window.JOURNEY_IMAGE_FOLDERS = {
+    welcome: './images/welcome',   // 1.<đuôi>
+    m1: './images/chuong-01',      // 1.<đuôi> (nhân vật dùng chung với Chặng 02)
+    m2: './images/chuong-02',      // 1.<đuôi> (Fact), 2.<đuôi> (Haha), 3.<đuôi> (Dỗi), 4.<đuôi> (Lấp ló)
+    m3: './images/chuong-03',      // 1.<đuôi>, 2.<đuôi>, 3.<đuôi>
+    m4: './images/chuong-04',      // 1.<đuôi>, 2.<đuôi>
+    m5: './images/chuong-05',      // 1.<đuôi>, 2.<đuôi>, 3.<đuôi>
+    m6: './images/chuong-06',      // 1.<đuôi>, 2.<đuôi>, 3.<đuôi>
+    m7: './images/chuong-07',      // 1.<đuôi>, 2.<đuôi>
+    m8: './images/chuong-08',      // 1.<đuôi>, 2.<đuôi>, 3.<đuôi>
+    m9: './images/chuong-09',      // 1.<đuôi>, 2.<đuôi>
+    finale: './images/finale'      // 1.<đuôi> (ảnh nền màn kết; để trống -> nền hồng pastel)
+  };
+
+  // =========================================================================
+  // 2. HÀM KIỂM TRA FILE ẢNH & HÀM IF (CÓ ẢNH -> HIỆN | KHÔNG -> SVG MẶC ĐỊNH)
+  // Lưu ý: Trên host tĩnh (Lighttpd / GitHub Pages), trình duyệt không thể kiểm tra
+  // file đồng bộ kiểu if (fileExists(...)), nên ta dùng new Image() bất đồng bộ
+  // rồi rẽ nhánh if (found && found.url) { ... } else { ... }.
+  // =========================================================================
+
+  /**
+   * Kiểm tra một đường dẫn ảnh cụ thể có tồn tại và tải được hay không.
+   * Dùng new Image() để chạy tốt trên cả http/https (Lighttpd, GitHub Pages) lẫn file://.
+   */
+  function checkImageExists(url) {
+    return new Promise(function (resolve) {
+      if (typeof Image === 'undefined') {
+        resolve(false);
+        return;
+      }
+      try {
+        const probe = new Image();
+        let settled = false;
+
+        const finish = function (ok) {
+          if (settled) return;
+          settled = true;
+          probe.onload = null;
+          probe.onerror = null;
+          resolve(ok);
+        };
+
+        probe.decoding = 'async';
+        probe.onload = function () {
+          // Đảm bảo ảnh có kích thước thật (tránh file rỗng 0 byte bị coi là hợp lệ)
+          finish(probe.naturalWidth > 0);
+        };
+        probe.onerror = function () {
+          finish(false);
+        };
+        probe.src = url;
+      } catch (_err) {
+        resolve(false);
+      }
+    });
+  }
+
+  /**
+   * Dò lần lượt từng đuôi mở rộng cho 1 số thứ tự ảnh (ví dụ: 1.jpg -> 1.png -> 1.webp...).
+   * Dừng ngay khi tìm thấy file đầu tiên hợp lệ.
+   */
+  async function findFirstImage(basePath, extensions) {
+    const extList = Array.isArray(extensions) ? extensions : [];
+    for (let i = 0; i < extList.length; i++) {
+      const ext = String(extList[i] || '').replace(/^\.+/, '').trim();
+      if (!ext) continue;
+      const candidateUrl = `${basePath}.${ext}`;
+      const exists = await checkImageExists(candidateUrl);
+      if (exists) {
+        return { url: candidateUrl, ext: ext };
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Hàm IF chính:
+   * - Nếu có ảnh thật ở <folder>/<fileNumber>.<đuôi> -> cập nhật ảnh thật (gọi onFound).
+   * - Nếu không có ảnh -> giữ nguyên SVG mặc định (gọi onFallback).
+   */
+  async function applyImageIfExists(options) {
+    const folder = String(options.folder || '').replace(/\/+$/, '');
+    const fileNumber = options.fileNumber;
+    const fallbackUrl = options.fallbackUrl || '';
+    const basePath = `${folder}/${fileNumber}`;
+
+    // Nếu bạn tự điền đường dẫn ảnh riêng (không phải SVG mặc định / chuỗi rỗng) thì giữ nguyên
+    if (autoCfg.respectCustomSrc && options.currentSrc && !isDefaultSvg(options.currentSrc)) {
+      return {
+        section: options.section,
+        slot: options.slot,
+        index: options.index,
+        fileNumber: fileNumber,
+        folder: folder,
+        ext: '',
+        url: options.currentSrc,
+        fallbackUrl: fallbackUrl,
+        hasCustomImage: true,
+        skipped: true
+      };
+    }
+
+    const found = await findFirstImage(basePath, autoCfg.extensions);
+    let finalUrl = '';
+    let hasCustomImage = false;
+
+    if (found && found.url) {
+      // CÓ ẢNH THẬT -> HIỆN ẢNH THẬT
+      finalUrl = found.url;
+      hasCustomImage = true;
+      if (typeof options.onFound === 'function') {
+        options.onFound(found.url, found.ext);
+      }
+    } else {
+      // KHÔNG CÓ ẢNH -> DÙNG SVG MẶC ĐỊNH (HOẶC '' VỚI NỀN FINALE)
+      finalUrl = fallbackUrl;
+      hasCustomImage = false;
+      if (typeof options.onFallback === 'function') {
+        options.onFallback(fallbackUrl);
+      }
+    }
+
+    const detail = {
+      section: options.section,
+      slot: options.slot,
+      index: options.index,
+      fileNumber: fileNumber,
+      folder: folder,
+      ext: found ? found.ext : '',
+      url: finalUrl,
+      fallbackUrl: fallbackUrl,
+      hasCustomImage: hasCustomImage
+    };
+
+    // Phát sự kiện để js/app.js có thể lắng nghe đồng bộ state (vd: Lightbox Welcome)
+    try {
+      window.dispatchEvent(new CustomEvent('journey:asset-resolved', { detail: detail }));
+    } catch (_err) {
+      // Bỏ qua nếu môi trường không hỗ trợ CustomEvent
+    }
+
+    return detail;
+  }
+
+  /**
+   * Đợi DOM được app.js render xong (nếu ảnh resolve sớm từ bộ nhớ đệm) rồi mới thay src.
+   */
+  function runWhenDomMatches(findTargets, onReady, attemptsLeft) {
+    const remaining = typeof attemptsLeft === 'number' ? attemptsLeft : 25;
+    if (typeof document === 'undefined') return;
+
+    try {
+      const matched = findTargets();
+      if (matched && ((typeof matched.length === 'number' && matched.length > 0) || matched.nodeType === 1)) {
+        onReady(matched);
+        return;
+      }
+    } catch (_err) {
+      return;
+    }
+
+    if (remaining <= 0) return;
+
+    if (document.readyState === 'loading' && remaining === 25) {
+      document.addEventListener(
+        'DOMContentLoaded',
+        function () {
+          runWhenDomMatches(findTargets, onReady, remaining - 1);
+        },
+        { once: true }
+      );
+      return;
+    }
+
+    setTimeout(function () {
+      runWhenDomMatches(findTargets, onReady, remaining - 1);
+    }, 40);
+  }
+
+  /**
+   * Thay src trực tiếp cho danh sách thẻ <img> đã render trên DOM.
+   */
+  function swapMediaInDom(findImages, nextUrl) {
+    if (!nextUrl) return;
+    runWhenDomMatches(findImages, function (images) {
+      for (let i = 0; i < images.length; i++) {
+        const img = images[i];
+        if (!img) continue;
+        if (img.dataset && img.dataset.fallbackApplied) {
+          delete img.dataset.fallbackApplied;
+        }
+        img.setAttribute('src', nextUrl);
+      }
+    });
+  }
+
+  /**
+   * Cập nhật ảnh nền màn hình kết (#finaleBgImg) khi tìm thấy ./images/finale/1.<đuôi>.
+   */
+  function swapFinaleBgInDom(nextUrl) {
+    if (!nextUrl) return;
+    runWhenDomMatches(
+      function () {
+        return document.getElementById('finaleBgImg');
+      },
+      function (bgImg) {
+        const finaleSection = document.getElementById('node-finale');
+        bgImg.onload = function () {
+          if (finaleSection) finaleSection.classList.add('has-end-bg');
+        };
+        bgImg.onerror = function () {
+          if (finaleSection) finaleSection.classList.remove('has-end-bg');
+        };
+        bgImg.setAttribute('src', nextUrl);
+        if (bgImg.complete && bgImg.naturalWidth > 0 && finaleSection) {
+          finaleSection.classList.add('has-end-bg');
+        }
+      }
+    );
+  }
+
+  // Xuất helper ra window để tiện kiểm tra hoặc tái sử dụng
+  window.JOURNEY_IMAGE_HELPERS = {
+    checkImageExists: checkImageExists,
+    findFirstImage: findFirstImage,
+    applyImageIfExists: applyImageIfExists,
+    isDefaultSvg: isDefaultSvg
+  };
+
+  // =========================================================================
+  // 3. CẤU HÌNH HIỂN THỊ & BỘ SVG MẶC ĐỊNH
+  // =========================================================================
 
   // Cấu hình chặn màn hình dọc & màn hình bé
   window.JOURNEY_DISPLAY_CONFIG = {
@@ -62,7 +296,7 @@
     minHeight: 540         // chiều cao tối thiểu (px)
   };
 
-  // Ảnh SVG dự phòng nếu ảnh thật bị thiếu/404
+  // Ảnh SVG dự phòng nếu ảnh bị lỗi tải giữa chừng
   window.JOURNEY_FALLBACK_IMG = svgToUri(`
     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 560" width="800" height="560">
       <rect width="800" height="560" rx="28" fill="#fce7f3"/>
@@ -72,8 +306,7 @@
     </svg>
   `);
 
-  function makeCardSvg(colorA, colorB, emoji, text, slotTag) {
-    const safeComment = slotTag ? `<!-- ${String(slotTag).replace(/--/g, '-')} -->` : '';
+  function makeCardSvg(colorA, colorB, emoji, text) {
     return svgToUri(`
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 560" width="800" height="560">
         <defs>
@@ -86,12 +319,11 @@
         <circle cx="400" cy="235" r="118" fill="#ffffff" opacity="0.46"/>
         <text x="400" y="260" text-anchor="middle" font-size="88">${escapeXml(emoji)}</text>
         <text x="400" y="432" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-weight="700" font-size="30" fill="#831843">${escapeXml(text)}</text>
-        ${safeComment}
       </svg>
     `);
   }
 
-  // Ảnh chính mẫu cho Chặng 02 (tự thay nếu có ./images/chuong-02/1.<đuôi>)
+  // Ảnh chính mặc định cho Chặng 02 (tự dò './images/chuong-02/1.<đuôi>')
   function makeDiagFactSvg() {
     return svgToUri(`
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400" width="640" height="400">
@@ -114,12 +346,12 @@
         <text x="320" y="208" text-anchor="middle" font-size="72">📸</text>
         <rect x="190" y="294" width="260" height="46" rx="23" fill="#be185d"/>
         <text x="320" y="324" text-anchor="middle" font-family="system-ui, sans-serif" font-weight="800" font-size="22" fill="#ffffff" letter-spacing="1.5">ẢNH FACT #02</text>
-        <text x="320" y="372" text-anchor="middle" font-family="system-ui, sans-serif" font-weight="600" font-size="16" fill="#831843" opacity="0.8">./images/chuong-02/1.jpg</text>
+        <text x="320" y="372" text-anchor="middle" font-family="system-ui, sans-serif" font-weight="600" font-size="16" fill="#831843" opacity="0.8">./images/chuong-02/1.png</text>
       </svg>
     `);
   }
 
-  // Sticker SVG mẫu (tự thay nếu có ./images/chuong-02/2.<đuôi>, 3.<đuôi>, 4.<đuôi>)
+  // Sticker SVG mặc định (tự dò './images/chuong-02/2..4.<đuôi>')
   function makeStickerSvg(kind) {
     if (kind === 'haha') {
       return svgToUri(`
@@ -167,7 +399,7 @@
     `);
   }
 
-  // Ảnh nền sakura pastel mẫu (16:9) có cành hoa vắt mượt qua các đường khe dọc của 5 mảnh
+  // Ảnh nền sakura pastel mặc định (16:9) cho Welcome 5 mảnh
   function makeWelcomeSplitSvg() {
     return svgToUri(`
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" width="1600" height="900">
@@ -261,7 +493,7 @@
     `);
   }
 
-  // Nhân vật SVG mẫu dùng cho Chặng 01 & Chặng 02 (tự thay nếu có ./images/chuong-01/1.<đuôi>)
+  // Nhân vật SVG mặc định dùng chung cho Chặng 01 & Chặng 02 (tự dò './images/chuong-01/1.<đuôi>')
   const CHAR_STAGE_01 = svgToUri(`
     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 720" width="500" height="720">
       <defs>
@@ -295,127 +527,9 @@
     </svg>
   `);
 
-  // =====================================================================
-  // HÀM KIỂM TRA ẢNH THẬT & FALLBACK VỀ SVG
-  // =====================================================================
-  const pendingAssetChecks = [];
-  const resolvedReplacements = [];
-
-  // Kiểm tra 1 URL ảnh có tải được thật hay không (dùng Image() chạy được cả http/https lẫn file://)
-  function checkImageExists(url) {
-    return new Promise(function (resolve) {
-      const tester = new Image();
-      let settled = false;
-      const done = function (ok) {
-        if (settled) return;
-        settled = true;
-        tester.onload = null;
-        tester.onerror = null;
-        resolve(ok);
-      };
-      tester.onload = function () { done(true); };
-      tester.onerror = function () { done(false); };
-      tester.src = url;
-    });
-  }
-
-  // Thử lần lượt 1.jpg -> 1.png -> 1.webp -> 1.jpeg -> 1.gif; thấy cái đầu tiên là dừng ngay
-  async function findFirstImage(folder, baseName, exts) {
-    if (!AUTO_IMAGE_CONFIG.enabled) return null;
-    const cleanFolder = String(folder || '').replace(/\/+$/, '');
-    const list = Array.isArray(exts) && exts.length ? exts : AUTO_IMAGE_CONFIG.extensions;
-    for (let i = 0; i < list.length; i++) {
-      const ext = String(list[i]).replace(/^\./, '');
-      const candidate = cleanFolder + '/' + baseName + '.' + ext;
-      const exists = await checkImageExists(candidate);
-      if (exists) {
-        return { src: candidate, name: baseName + '.' + ext };
-      }
-    }
-    return null;
-  }
-
-  // Đổi SVG mặc định sang ảnh thật trên DOM nếu app.js đã render trước khi dò xong
-  function swapMediaInDom(oldSrc, newSrc) {
-    if (!oldSrc || !newSrc || oldSrc === newSrc || typeof document === 'undefined') return;
-
-    const imgs = document.querySelectorAll('img');
-    for (let i = 0; i < imgs.length; i++) {
-      const img = imgs[i];
-      if (img.getAttribute('src') === oldSrc || img.src === oldSrc) {
-        img.setAttribute('src', newSrc);
-      }
-      if (img.dataset && img.dataset.src === oldSrc) {
-        img.dataset.src = newSrc;
-      }
-    }
-
-    const styledEls = document.querySelectorAll('[style*="svg+xml"]');
-    for (let i = 0; i < styledEls.length; i++) {
-      const el = styledEls[i];
-      const rawStyle = el.getAttribute('style');
-      if (rawStyle && rawStyle.indexOf(oldSrc) !== -1) {
-        el.setAttribute('style', rawStyle.split(oldSrc).join(newSrc));
-      }
-    }
-  }
-
-  function flushResolvedReplacements() {
-    for (let i = 0; i < resolvedReplacements.length; i++) {
-      const pair = resolvedReplacements[i];
-      swapMediaInDom(pair.oldSrc, pair.newSrc);
-    }
-  }
-
-  // Hàm if chính: có ảnh thật thì hiện ảnh thật, không có thì giữ SVG mặc định
-  function bindAutoImage(options) {
-    const folder = options.folder;
-    const baseName = String(options.index);
-    const fallbackSrc = options.fallbackSrc;
-    const targets = options.targets || [];
-    const onFound = options.onFound;
-
-    for (let i = 0; i < targets.length; i++) {
-      targets[i].obj[targets[i].key] = fallbackSrc;
-    }
-
-    const task = findFirstImage(folder, baseName, options.exts).then(function (found) {
-      if (found) {
-        // CÓ ẢNH -> thay vào dữ liệu & DOM
-        for (let i = 0; i < targets.length; i++) {
-          targets[i].obj[targets[i].key] = found.src;
-        }
-        if (typeof onFound === 'function') {
-          onFound(found);
-        }
-        if (fallbackSrc) {
-          resolvedReplacements.push({ oldSrc: fallbackSrc, newSrc: found.src });
-          swapMediaInDom(fallbackSrc, found.src);
-        }
-        if (typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
-          window.dispatchEvent(new CustomEvent('journey:asset-resolved', {
-            detail: { folder: folder, name: found.name, src: found.src, fallbackSrc: fallbackSrc }
-          }));
-        }
-        return found.src;
-      } else {
-        // KHÔNG CÓ ẢNH -> giữ nguyên SVG mặc định
-        return fallbackSrc;
-      }
-    });
-
-    pendingAssetChecks.push(task);
-    return task;
-  }
-
-  if (typeof document !== 'undefined') {
-    if (document.readyState === 'loading') {
-      document.addEventListener('DOMContentLoaded', flushResolvedReplacements);
-    }
-    window.addEventListener('load', flushResolvedReplacements);
-  }
-
-  // Cấu hình nhạc nền BGM (để src: '' chạy hộp nhạc Web Audio mặc định)
+  // =========================================================================
+  // 4. CẤU HÌNH BGM / WELCOME / FINALE
+  // =========================================================================
   window.JOURNEY_BGM_CONFIG = {
     src: '',
     normalVolume: 0.28,
@@ -423,9 +537,6 @@
     fadeSeconds: 0.1
   };
 
-  // =====================================================================
-  // >>> CHỖ CHỈNH MÀN HÌNH WELCOME 5 MẢNH, X/Y, KHE HỞ & NETFLIX INTRO <<<
-  // =====================================================================
   window.JOURNEY_WELCOME_CONFIG = {
     splitPanels: true,
     splitCount: 5,
@@ -447,27 +558,24 @@
     lockWelcomeOneWay: true,
     enableNetflixIntro: true,
     images: [
+      // Mặc định SVG sakura 5 mảnh; tự thay bằng ./images/welcome/1.<đuôi> nếu tồn tại
       { src: makeWelcomeSplitSvg(), name: 'welcome.svg', caption: wText.defaultCaption || 'Ảnh mở đầu hành trình' }
     ]
   };
 
-  // Cấu hình màn hình kết (3 giai đoạn: Cảm ơn → Credit → 2 nút + ảnh nền)
   window.JOURNEY_FINALE_CONFIG = {
-    introDurationMs: 3000,
+    introDurationMs: 3600,
     creditsFile: './credits.txt',
     creditsAlign: 'center',
-    creditsDurationSec: 40,
+    creditsDurationSec: 22,
     fastForwardRate: 3,
-    backgroundImage: '',
+    backgroundImage: '',             // Tự thay bằng ./images/finale/1.<đuôi> nếu tồn tại
     backgroundOverlayOpacity: 0.36
   };
 
-  // =====================================================================
-  // DANH SÁCH 9 CHẶNG HÀNH TRÌNH (m1 → m9)
-  // - Chặng 01 & 02: nhân vật tự tìm ./images/chuong-01/1.<đuôi>
-  // - Chặng 02: sideImage -> 1.<đuôi>, 3 stickers -> 2.<đuôi>, 3.<đuôi>, 4.<đuôi>
-  // - Chặng 03 → 09: mảng photos tự tìm 1.<đuôi>, 2.<đuôi>, (3.<đuôi>) trong folder tương ứng
-  // =====================================================================
+  // =========================================================================
+  // 5. DANH SÁCH 9 CHẶNG HÀNH TRÌNH (m1 -> m9)
+  // =========================================================================
   window.JOURNEY_MILESTONES = [
     (function () {
       const t = chText('m1', { label: 'Chặng 01', title: 'Khởi Đầu Hành Trình' });
@@ -481,7 +589,7 @@
         title: t.title,
         description: t.description,
         quote: t.quote,
-        characterImage: CHAR_STAGE_01,
+        characterImage: CHAR_STAGE_01, // Tự dò ./images/chuong-01/1.<đuôi>
         characterScale: 1,
         characterOffsetX: '0px',
         characterOffsetY: '0%',
@@ -509,7 +617,7 @@
         title: t.title,
         description: t.description,
         quote: t.quote,
-        characterImage: CHAR_STAGE_01,
+        characterImage: CHAR_STAGE_01, // Dùng chung với m1 (./images/chuong-01/1.<đuôi>)
         characterScale: 1.28,
         characterOffsetX: '16px',
         characterOffsetY: '11%',
@@ -525,21 +633,21 @@
         diagBg: 'radial-gradient(circle at 76% 40%, rgba(255, 255, 255, 0.9) 0%, rgba(245, 208, 254, 0.72) 45%, #fbcfe8 100%)',
         diagWedgeBg: 'linear-gradient(145deg, #4c1d95 0%, #9d174d 48%, #e879f9 100%)',
 
-        // ẢNH CHÍNH DƯỚI QUOTE -> tự tìm ./images/chuong-02/1.<đuôi>
+        // Ảnh chính dưới quote -> tự dò ./images/chuong-02/1.<đuôi>
         sideImage: {
           src: makeDiagFactSvg(),
           caption: t.sideImageCaption || 'Ảnh chính Chặng 02',
-          frame: 'white',                     // 'white' (khung trắng bo góc) | 'none'
+          frame: 'white',
           width: 'clamp(200px, 23vw, 320px)',
           maxHeight: 'clamp(118px, 24vh, 224px)',
           rotate: 0,
           clickable: true
         },
 
-        // 3 STICKER -> tự tìm ./images/chuong-02/2.<đuôi>, 3.<đuôi>, 4.<đuôi>
+        // 3 sticker -> tự dò lần lượt ./images/chuong-02/2.<đuôi>, 3.<đuôi>, 4.<đuôi>
         stickers: [
           {
-            src: makeStickerSvg('haha'),
+            src: makeStickerSvg('haha'),   // 2.<đuôi>
             caption: 'Sticker Haha',
             anchor: 'media',
             left: 'calc(100% + 12px)',
@@ -548,7 +656,7 @@
             rotate: 10
           },
           {
-            src: makeStickerSvg('angry'),
+            src: makeStickerSvg('angry'),  // 3.<đuôi>
             caption: 'Sticker Dỗi',
             anchor: 'media',
             left: 'calc(100% + 28px)',
@@ -557,7 +665,7 @@
             rotate: -12
           },
           {
-            src: makeStickerSvg('peek'),
+            src: makeStickerSvg('peek'),   // 4.<đuôi>
             caption: 'Sticker Lấp Ló',
             anchor: 'stage',
             left: 'clamp(22px, 5vw, 84px)',
@@ -574,7 +682,7 @@
       return {
         id: 'm3',
         stageNumber: '03',
-        folder: window.JOURNEY_IMAGE_FOLDERS.m3,
+        folder: window.JOURNEY_IMAGE_FOLDERS.m3, // 1.<đuôi>, 2.<đuôi>, 3.<đuôi>
         layout: 'collage',
         animation: 'anim-slide-left',
         label: t.label,
@@ -582,9 +690,9 @@
         description: t.description,
         quote: t.quote,
         photos: [
-          { src: makeCardSvg('#ffe4f0', '#f9a8d4', '🌸', 'Khoảnh khắc #1', 'm3-1'), caption: caps[0] || 'Khoảnh khắc #1' },
-          { src: makeCardSvg('#fce7f3', '#f472b6', '✨', 'Khoảnh khắc #2', 'm3-2'), caption: caps[1] || 'Khoảnh khắc #2' },
-          { src: makeCardSvg('#fff1f2', '#fda4af', '🎀', 'Khoảnh khắc #3', 'm3-3'), caption: caps[2] || 'Khoảnh khắc #3' }
+          { src: makeCardSvg('#ffe4f0', '#f9a8d4', '🌸', 'Khoảnh khắc #1'), caption: caps[0] || 'Khoảnh khắc #1' },
+          { src: makeCardSvg('#fce7f3', '#f472b6', '✨', 'Khoảnh khắc #2'), caption: caps[1] || 'Khoảnh khắc #2' },
+          { src: makeCardSvg('#fff1f2', '#fda4af', '🎀', 'Khoảnh khắc #3'), caption: caps[2] || 'Khoảnh khắc #3' }
         ]
       };
     })(),
@@ -594,7 +702,7 @@
       return {
         id: 'm4',
         stageNumber: '04',
-        folder: window.JOURNEY_IMAGE_FOLDERS.m4,
+        folder: window.JOURNEY_IMAGE_FOLDERS.m4, // 1.<đuôi>, 2.<đuôi>
         layout: 'collage',
         animation: 'anim-slide-right',
         label: t.label,
@@ -602,8 +710,8 @@
         description: t.description,
         quote: t.quote,
         photos: [
-          { src: makeCardSvg('#fdf2f8', '#f9a8d4', '🎧', 'Hậu trường vui nhộn', 'm4-1'), caption: caps[0] || 'Hậu trường vui nhộn' },
-          { src: makeCardSvg('#ffe4e6', '#fb7185', '🌙', 'Đêm chạy deadline', 'm4-2'), caption: caps[1] || 'Đêm chạy deadline' }
+          { src: makeCardSvg('#fdf2f8', '#f9a8d4', '🎧', 'Hậu trường vui nhộn'), caption: caps[0] || 'Hậu trường vui nhộn' },
+          { src: makeCardSvg('#ffe4e6', '#fb7185', '🌙', 'Đêm chạy deadline'), caption: caps[1] || 'Đêm chạy deadline' }
         ]
       };
     })(),
@@ -613,18 +721,18 @@
       return {
         id: 'm5',
         stageNumber: '05',
-        folder: window.JOURNEY_IMAGE_FOLDERS.m5,
+        folder: window.JOURNEY_IMAGE_FOLDERS.m5, // 1.<đuôi>, 2.<đuôi>, 3.<đuôi>
         layout: 'collage',
-        mediaPosition: 'left',                // <-- ảnh bên trái, tiêu đề bên phải
+        mediaPosition: 'left',
         animation: 'anim-slide-left',
         label: t.label,
         title: t.title,
         description: t.description,
         quote: t.quote,
         photos: [
-          { src: makeCardSvg('#fce7f3', '#f472b6', '🎬', 'Khoảnh khắc #1', 'm5-1'), caption: caps[0] || 'Khoảnh khắc #1' },
-          { src: makeCardSvg('#ffe4f0', '#ec4899', '✨', 'Khoảnh khắc #2', 'm5-2'), caption: caps[1] || 'Khoảnh khắc #2' },
-          { src: makeCardSvg('#f5d0fe', '#e879f9', '💫', 'Khoảnh khắc #3', 'm5-3'), caption: caps[2] || 'Khoảnh khắc #3' }
+          { src: makeCardSvg('#fce7f3', '#f472b6', '🎬', 'Khoảnh khắc #1'), caption: caps[0] || 'Khoảnh khắc #1' },
+          { src: makeCardSvg('#ffe4f0', '#ec4899', '✨', 'Khoảnh khắc #2'), caption: caps[1] || 'Khoảnh khắc #2' },
+          { src: makeCardSvg('#f5d0fe', '#e879f9', '💫', 'Khoảnh khắc #3'), caption: caps[2] || 'Khoảnh khắc #3' }
         ]
       };
     })(),
@@ -634,7 +742,7 @@
       return {
         id: 'm6',
         stageNumber: '06',
-        folder: window.JOURNEY_IMAGE_FOLDERS.m6,
+        folder: window.JOURNEY_IMAGE_FOLDERS.m6, // 1.<đuôi>, 2.<đuôi>, 3.<đuôi>
         layout: 'collage',
         animation: 'anim-flip-rise',
         label: t.label,
@@ -642,9 +750,9 @@
         description: t.description,
         quote: t.quote,
         photos: [
-          { src: makeCardSvg('#fce7f3', '#f472b6', '📸', 'Góc kỷ niệm A', 'm6-1'), caption: caps[0] || 'Góc kỷ niệm A' },
-          { src: makeCardSvg('#ffe4f0', '#ec4899', '💌', 'Góc kỷ niệm B', 'm6-2'), caption: caps[1] || 'Góc kỷ niệm B' },
-          { src: makeCardSvg('#fff1f2', '#fda4af', '🌷', 'Góc kỷ niệm C', 'm6-3'), caption: caps[2] || 'Góc kỷ niệm C' }
+          { src: makeCardSvg('#fce7f3', '#f472b6', '📸', 'Góc kỷ niệm A'), caption: caps[0] || 'Góc kỷ niệm A' },
+          { src: makeCardSvg('#ffe4f0', '#ec4899', '💌', 'Góc kỷ niệm B'), caption: caps[1] || 'Góc kỷ niệm B' },
+          { src: makeCardSvg('#fff1f2', '#fda4af', '🌷', 'Góc kỷ niệm C'), caption: caps[2] || 'Góc kỷ niệm C' }
         ]
       };
     })(),
@@ -654,7 +762,7 @@
       return {
         id: 'm7',
         stageNumber: '07',
-        folder: window.JOURNEY_IMAGE_FOLDERS.m7,
+        folder: window.JOURNEY_IMAGE_FOLDERS.m7, // 1.<đuôi>, 2.<đuôi>
         layout: 'collage',
         animation: 'anim-collage-fan',
         label: t.label,
@@ -662,8 +770,8 @@
         description: t.description,
         quote: t.quote,
         photos: [
-          { src: makeCardSvg('#fdf2f8', '#f9a8d4', '⭐', 'Bức ảnh đáng nhớ', 'm7-1'), caption: caps[0] || 'Bức ảnh đáng nhớ' },
-          { src: makeCardSvg('#fce7f3', '#db2777', '🚀', 'Cùng nhau bứt phá', 'm7-2'), caption: caps[1] || 'Cùng nhau bứt phá' }
+          { src: makeCardSvg('#fdf2f8', '#f9a8d4', '⭐', 'Bức ảnh đáng nhớ'), caption: caps[0] || 'Bức ảnh đáng nhớ' },
+          { src: makeCardSvg('#fce7f3', '#db2777', '🚀', 'Cùng nhau bứt phá'), caption: caps[1] || 'Cùng nhau bứt phá' }
         ]
       };
     })(),
@@ -673,18 +781,18 @@
       return {
         id: 'm8',
         stageNumber: '08',
-        folder: window.JOURNEY_IMAGE_FOLDERS.m8,
+        folder: window.JOURNEY_IMAGE_FOLDERS.m8, // 1.<đuôi>, 2.<đuôi>, 3.<đuôi>
         layout: 'collage',
-        mediaPosition: 'left',                // <-- ảnh bên trái, tiêu đề bên phải
+        mediaPosition: 'left',
         animation: 'anim-flip-rise',
         label: t.label,
         title: t.title,
         description: t.description,
         quote: t.quote,
         photos: [
-          { src: makeCardSvg('#ffe4e6', '#fb7185', '🌟', 'Khoảnh khắc #1', 'm8-1'), caption: caps[0] || 'Khoảnh khắc #1' },
-          { src: makeCardSvg('#fdf2f8', '#f472b6', '🏆', 'Khoảnh khắc #2', 'm8-2'), caption: caps[1] || 'Khoảnh khắc #2' },
-          { src: makeCardSvg('#fce7f3', '#ec4899', '🎉', 'Khoảnh khắc #3', 'm8-3'), caption: caps[2] || 'Khoảnh khắc #3' }
+          { src: makeCardSvg('#ffe4e6', '#fb7185', '🌟', 'Khoảnh khắc #1'), caption: caps[0] || 'Khoảnh khắc #1' },
+          { src: makeCardSvg('#fdf2f8', '#f472b6', '🏆', 'Khoảnh khắc #2'), caption: caps[1] || 'Khoảnh khắc #2' },
+          { src: makeCardSvg('#fce7f3', '#ec4899', '🎉', 'Khoảnh khắc #3'), caption: caps[2] || 'Khoảnh khắc #3' }
         ]
       };
     })(),
@@ -694,7 +802,7 @@
       return {
         id: 'm9',
         stageNumber: '09',
-        folder: window.JOURNEY_IMAGE_FOLDERS.m9,
+        folder: window.JOURNEY_IMAGE_FOLDERS.m9, // 1.<đuôi>, 2.<đuôi>
         layout: 'collage',
         animation: 'anim-zoom-pop',
         label: t.label,
@@ -702,97 +810,252 @@
         description: t.description,
         quote: t.quote,
         photos: [
-          { src: makeCardSvg('#ffe4f0', '#f472b6', '🎂', 'Tổng kết chặng 09', 'm9-1'), caption: caps[0] || 'Tổng kết chặng 09' },
-          { src: makeCardSvg('#fff1f2', '#ec4899', '💖', 'Sẵn sàng chương mới', 'm9-2'), caption: caps[1] || 'Sẵn sàng chương mới' }
+          { src: makeCardSvg('#ffe4f0', '#f472b6', '🎂', 'Tổng kết chặng 09'), caption: caps[0] || 'Tổng kết chặng 09' },
+          { src: makeCardSvg('#fff1f2', '#ec4899', '💖', 'Sẵn sàng chương mới'), caption: caps[1] || 'Sẵn sàng chương mới' }
         ]
       };
     })()
   ];
 
-  // =====================================================================
-  // KÍCH HOẠT TỰ ĐỘNG DÒ ẢNH THẬT CHO WELCOME, 9 CHẶNG & FINALE
-  // =====================================================================
-  const F = window.JOURNEY_IMAGE_FOLDERS;
-  const byId = {};
-  for (let i = 0; i < window.JOURNEY_MILESTONES.length; i++) {
-    const item = window.JOURNEY_MILESTONES[i];
-    byId[item.id] = item;
-  }
+  // =========================================================================
+  // 6. CHẠY DÒ ẢNH TỰ ĐỘNG CHO TOÀN BỘ 11 THƯ MỤC & XUẤT window.JOURNEY_ASSETS_READY
+  // =========================================================================
+  function resolveAllAssets() {
+    if (!autoCfg.enabled) {
+      return Promise.resolve({ total: 0, found: 0, fallback: 0, assets: [] });
+    }
 
-  // 1. Welcome: ./images/welcome/1.<đuôi>
-  const welcomeImgs = window.JOURNEY_WELCOME_CONFIG.images;
-  if (AUTO_IMAGE_CONFIG.checkWelcome && Array.isArray(welcomeImgs) && welcomeImgs[0]) {
-    const wImg = welcomeImgs[0];
-    bindAutoImage({
-      folder: F.welcome,
-      index: 1,
-      fallbackSrc: wImg.src,
-      targets: [{ obj: wImg, key: 'src' }],
-      onFound: function (found) {
-        wImg.name = found.name;
+    const tasks = [];
+    const folders = window.JOURNEY_IMAGE_FOLDERS;
+    const milestones = window.JOURNEY_MILESTONES;
+
+    // 6.1. Welcome: ./images/welcome/1.<đuôi>
+    if (
+      autoCfg.checkWelcome &&
+      window.JOURNEY_WELCOME_CONFIG &&
+      Array.isArray(window.JOURNEY_WELCOME_CONFIG.images) &&
+      window.JOURNEY_WELCOME_CONFIG.images.length > 0
+    ) {
+      const wItem = window.JOURNEY_WELCOME_CONFIG.images[0];
+      const oldWelcomeSrc = wItem && wItem.src ? wItem.src : '';
+      if (wItem && typeof wItem === 'object') {
+        tasks.push(
+          applyImageIfExists({
+            section: 'welcome',
+            slot: 'welcome',
+            index: 0,
+            fileNumber: 1,
+            folder: folders.welcome,
+            currentSrc: oldWelcomeSrc,
+            fallbackUrl: oldWelcomeSrc,
+            onFound: function (url, ext) {
+              wItem.src = url;
+              wItem.name = `1.${ext}`;
+              swapMediaInDom(function () {
+                const imgs = document.querySelectorAll('#welcomeBgTrack img');
+                return Array.prototype.filter.call(imgs, function (img) {
+                  return img.getAttribute('src') === oldWelcomeSrc;
+                });
+              }, url);
+            }
+          })
+        );
+      }
+    }
+
+    // 6.2. Duyệt từng chặng m1 -> m9
+    const m2Ref = milestones.find(function (item) { return item && item.id === 'm2'; }) || null;
+
+    milestones.forEach(function (m, mIdx) {
+      if (!m) return;
+      const folder = m.folder || folders[m.id] || `./images/${m.id}`;
+
+      // (a) Nhân vật dùng chung m1 -> m2: ./images/chuong-01/1.<đuôi>
+      if (m.id === 'm1' && m.characterImage) {
+        const oldCharSrc = m.characterImage;
+        const m2SharesChar = Boolean(m2Ref && m2Ref.characterImage === oldCharSrc);
+
+        tasks.push(
+          applyImageIfExists({
+            section: 'm1',
+            slot: 'character',
+            index: 0,
+            fileNumber: 1,
+            folder: folder,
+            currentSrc: oldCharSrc,
+            fallbackUrl: oldCharSrc,
+            onFound: function (url) {
+              m.characterImage = url;
+              if (m2SharesChar && m2Ref) {
+                m2Ref.characterImage = url;
+              }
+              swapMediaInDom(function () {
+                const selectors = [
+                  `.diag-morph-group[data-stage-a="${mIdx}"] .diag-morph-back`,
+                  `.diag-morph-group[data-stage-a="${mIdx}"] .diag-morph-front`,
+                  `#node-${m.id} .diag-char-back`,
+                  `#node-${m.id} .diag-char-front`,
+                  `#node-${m.id} .mag-subject-img`
+                ];
+                if (m2SharesChar && m2Ref) {
+                  selectors.push(
+                    `#node-${m2Ref.id} .diag-char-back`,
+                    `#node-${m2Ref.id} .diag-char-front`,
+                    `#node-${m2Ref.id} .mag-subject-img`
+                  );
+                }
+                const imgs = document.querySelectorAll(selectors.join(', '));
+                return Array.prototype.filter.call(imgs, function (img) {
+                  return img.getAttribute('src') === oldCharSrc;
+                });
+              }, url);
+            }
+          })
+        );
+      }
+
+      // (b) Chặng 02: ảnh chính Fact = 1.<đuôi>, 3 sticker = 2.<đuôi>, 3.<đuôi>, 4.<đuôi>
+      if (m.id === 'm2') {
+        if (m.sideImage && m.sideImage.src) {
+          const oldSideSrc = m.sideImage.src;
+          tasks.push(
+            applyImageIfExists({
+              section: 'm2',
+              slot: 'sideImage',
+              index: 0,
+              fileNumber: 1,
+              folder: folder,
+              currentSrc: oldSideSrc,
+              fallbackUrl: oldSideSrc,
+              onFound: function (url) {
+                m.sideImage.src = url;
+                swapMediaInDom(function () {
+                  const selectors = [
+                    `.diag-morph-group[data-stage-b="${mIdx}"] .diag-story-panel-1 .diag-side-photo img`,
+                    `#node-${m.id} .diag-side-photo img`
+                  ];
+                  const imgs = document.querySelectorAll(selectors.join(', '));
+                  const exact = Array.prototype.filter.call(imgs, function (img) {
+                    return img.getAttribute('src') === oldSideSrc;
+                  });
+                  return exact.length > 0 ? exact : imgs;
+                }, url);
+              }
+            })
+          );
+        }
+
+        if (Array.isArray(m.stickers)) {
+          m.stickers.forEach(function (stk, stkIdx) {
+            if (!stk || !stk.src) return;
+            const oldStkSrc = stk.src;
+            const fileNumber = stkIdx + 2; // 2.<đuôi> (Haha), 3.<đuôi> (Dỗi), 4.<đuôi> (Lấp ló)
+            tasks.push(
+              applyImageIfExists({
+                section: 'm2',
+                slot: 'sticker',
+                index: stkIdx,
+                fileNumber: fileNumber,
+                folder: folder,
+                currentSrc: oldStkSrc,
+                fallbackUrl: oldStkSrc,
+                onFound: function (url) {
+                  stk.src = url;
+                  swapMediaInDom(function () {
+                    const selectors = [
+                      `.diag-morph-group[data-stage-b="${mIdx}"] .diag-story-panel-1 .diag-sticker img`,
+                      `.diag-morph-group[data-stage-b="${mIdx}"] .diag-stage-stickers.is-slot-1 .diag-sticker img`,
+                      `#node-${m.id} .diag-sticker img`
+                    ];
+                    const imgs = document.querySelectorAll(selectors.join(', '));
+                    return Array.prototype.filter.call(imgs, function (img) {
+                      return img.getAttribute('src') === oldStkSrc;
+                    });
+                  }, url);
+                }
+              })
+            );
+          });
+        }
+      }
+
+      // (c) Các chặng Collage (m3 -> m9): tự dò 1.<đuôi>, 2.<đuôi>, 3.<đuôi> tùy số ảnh mỗi chặng
+      if (Array.isArray(m.photos) && m.photos.length > 0) {
+        let photoCounter = 0;
+        m.photos.forEach(function (photoItem) {
+          if (!photoItem || isVideoItem(photoItem)) return;
+          const photoOrderIdx = photoCounter;
+          const fileNumber = photoCounter + 1;
+          photoCounter++;
+
+          const oldPhotoSrc = photoItem.src || '';
+          tasks.push(
+            applyImageIfExists({
+              section: m.id,
+              slot: 'photo',
+              index: photoOrderIdx,
+              fileNumber: fileNumber,
+              folder: folder,
+              currentSrc: oldPhotoSrc,
+              fallbackUrl: oldPhotoSrc,
+              onFound: function (url) {
+                photoItem.src = url;
+                swapMediaInDom(function () {
+                  const imgs = document.querySelectorAll(`#node-${m.id} .collage-gallery .collage-photo-item img`);
+                  const exact = Array.prototype.filter.call(imgs, function (img) {
+                    return img.getAttribute('src') === oldPhotoSrc;
+                  });
+                  if (exact.length > 0) return exact;
+                  return imgs[photoOrderIdx] ? [imgs[photoOrderIdx]] : [];
+                }, url);
+              }
+            })
+          );
+        });
       }
     });
-  }
 
-  // 2. Chặng 01 & 02 nhân vật: ./images/chuong-01/1.<đuôi> (dùng chung)
-  const charTargets = [];
-  if (byId.m1) charTargets.push({ obj: byId.m1, key: 'characterImage' });
-  if (byId.m2) charTargets.push({ obj: byId.m2, key: 'characterImage' });
-  if (charTargets.length) {
-    bindAutoImage({
-      folder: F.m1,
-      index: 1,
-      fallbackSrc: CHAR_STAGE_01,
-      targets: charTargets
-    });
-  }
-
-  // 3. Chặng 02 ảnh chính (1.<đuôi>) & 3 sticker (2.<đuôi>, 3.<đuôi>, 4.<đuôi>)
-  if (byId.m2 && byId.m2.sideImage) {
-    bindAutoImage({
-      folder: F.m2,
-      index: 1,
-      fallbackSrc: byId.m2.sideImage.src,
-      targets: [{ obj: byId.m2.sideImage, key: 'src' }]
-    });
-  }
-  if (byId.m2 && Array.isArray(byId.m2.stickers)) {
-    for (let i = 0; i < byId.m2.stickers.length; i++) {
-      const sticker = byId.m2.stickers[i];
-      bindAutoImage({
-        folder: F.m2,
-        index: i + 2, // 2, 3, 4 (đổi thành tên riêng nếu muốn)
-        fallbackSrc: sticker.src,
-        targets: [{ obj: sticker, key: 'src' }]
-      });
+    // 6.3. Finale background: ./images/finale/1.<đuôi> (không có thì giữ '' -> nền hồng pastel)
+    if (autoCfg.checkFinale && window.JOURNEY_FINALE_CONFIG) {
+      const oldFinaleBg = String(window.JOURNEY_FINALE_CONFIG.backgroundImage || '').trim();
+      tasks.push(
+        applyImageIfExists({
+          section: 'finale',
+          slot: 'background',
+          index: 0,
+          fileNumber: 1,
+          folder: folders.finale,
+          currentSrc: oldFinaleBg,
+          fallbackUrl: '',
+          onFound: function (url) {
+            window.JOURNEY_FINALE_CONFIG.backgroundImage = url;
+            swapFinaleBgInDom(url);
+          },
+          onFallback: function () {
+            window.JOURNEY_FINALE_CONFIG.backgroundImage = '';
+            const finaleSection = document.getElementById('node-finale');
+            if (finaleSection) finaleSection.classList.remove('has-end-bg');
+          }
+        })
+      );
     }
-  }
 
-  // 4. Chặng 03 → 09: ảnh trong mảng photos theo thứ tự 1, 2, 3
-  for (let i = 0; i < window.JOURNEY_MILESTONES.length; i++) {
-    const m = window.JOURNEY_MILESTONES[i];
-    if (!Array.isArray(m.photos)) continue;
-    for (let j = 0; j < m.photos.length; j++) {
-      const photo = m.photos[j];
-      bindAutoImage({
-        folder: m.folder,
-        index: j + 1,
-        fallbackSrc: photo.src,
-        targets: [{ obj: photo, key: 'src' }]
-      });
-    }
-  }
-
-  // 5. Finale ảnh nền: ./images/finale/1.<đuôi> (không có thì giữ '')
-  if (AUTO_IMAGE_CONFIG.checkFinale) {
-    bindAutoImage({
-      folder: F.finale,
-      index: 1,
-      fallbackSrc: '',
-      targets: [{ obj: window.JOURNEY_FINALE_CONFIG, key: 'backgroundImage' }]
+    return Promise.all(tasks).then(function (results) {
+      const foundCount = results.filter(function (r) { return r && r.hasCustomImage; }).length;
+      const summary = {
+        total: results.length,
+        found: foundCount,
+        fallback: results.length - foundCount,
+        assets: results
+      };
+      try {
+        window.dispatchEvent(new CustomEvent('journey:assets-complete', { detail: summary }));
+      } catch (_err) {
+        // Bỏ qua nếu môi trường không hỗ trợ CustomEvent
+      }
+      return summary;
     });
   }
 
-  // Cho phép app.js await nếu cần chờ toàn bộ ảnh dò xong
-  window.JOURNEY_ASSETS_READY = Promise.all(pendingAssetChecks);
+  window.JOURNEY_ASSETS_READY = resolveAllAssets();
 })();
